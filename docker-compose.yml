@@ -1,0 +1,47 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ilkor_ai}
+      POSTGRES_USER: ${POSTGRES_USER:-ilkor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ilkor_change_me}
+    volumes:
+      - ilkor_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-ilkor} -d $${POSTGRES_DB:-ilkor_ai}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${ILKOR_BIND_ADDR:-127.0.0.1}:${ILKOR_PORT:-8001}:8001"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ilkor}:${POSTGRES_PASSWORD:-ilkor_change_me}@db:5432/${POSTGRES_DB:-ilkor_ai}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      SERVER_HOST: 0.0.0.0
+      ILKOR_PORT: 8001
+      ILKOR_FEEDBACK_PATH: /app/dataset/feedback.jsonl
+      MAX_CONCURRENT_OLLAMA: ${MAX_CONCURRENT_OLLAMA:-2}
+      MAX_CONCURRENT_MEMORY_EXTRACT: ${MAX_CONCURRENT_MEMORY_EXTRACT:-1}
+      ILKOR_RATE_LIMIT_REGISTER: ${ILKOR_RATE_LIMIT_REGISTER:-10}
+      ILKOR_RATE_LIMIT_CHAT: ${ILKOR_RATE_LIMIT_CHAT:-20}
+      ILKOR_RATE_LIMIT_TTS: ${ILKOR_RATE_LIMIT_TTS:-30}
+      ILKOR_RATE_LIMIT_FILES: ${ILKOR_RATE_LIMIT_FILES:-20}
+      ILKOR_RATE_LIMIT_MEMORY_EXTRACT: ${ILKOR_RATE_LIMIT_MEMORY_EXTRACT:-15}
+    volumes:
+      - ./dataset:/app/dataset
+
+volumes:
+  ilkor_pgdata:

@@ -1,0 +1,1958 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="cream">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ilkor AI</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Apply persisted theme and language synchronously before body render to prevent FOUC -->
+  <script>
+    (function () {
+      try {
+        var validThemes = { cream: 1, light: 1, dark: 1, midnight: 1, emerald: 1, nordic: 1, amethyst: 1 };
+        var savedTheme =
+          localStorage.getItem("ilkor_theme") ||
+          localStorage.getItem("ilkor_ai_theme_v1") ||
+          "cream";
+        if (!validThemes[savedTheme]) savedTheme = "cream";
+        document.documentElement.setAttribute("data-theme", savedTheme);
+
+        var savedLang = localStorage.getItem("ilkor_lang");
+        document.documentElement.lang =
+          savedLang === "ru" || savedLang === "ka" ? savedLang : "en";
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "cream");
+      }
+    })();
+  </script>
+  <!-- Syntax highlighting loaded before style.css so theme variables take precedence -->
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.10.0/build/styles/atom-one-dark.min.css"
+  />
+  <link rel="stylesheet" href="/static/css/style.css?v=2.3" />
+</head>
+<body>
+  <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Left sidebar with chat history and account controls -->
+    <aside id="sidebar" class="sidebar" aria-label="Chat history" data-i18n-aria-label="sidebar.history_aria">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-logo" aria-hidden="true">I</span>
+          <div class="brand-text">
+            <span class="brand-title">Ilkor AI</span>
+          </div>
+        </div>
+        <button
+          id="close-sidebar-btn"
+          class="icon-btn mobile-only"
+          type="button"
+          title="Close panel"
+          aria-label="Close sidebar"
+          data-i18n-title="sidebar.close_panel"
+          data-i18n-aria-label="sidebar.close_panel_aria"
+        >
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="sidebar-actions">
+        <button id="new-chat-btn" class="new-chat-btn" type="button">
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"></path>
+          </svg>
+          <span data-i18n="sidebar.new_chat">New Chat</span>
+        </button>
+        <button
+          id="incognito-chat-btn"
+          class="incognito-chat-btn"
+          type="button"
+          title="Temporary chat (Incognito): no history or memory saved"
+          data-i18n-title="sidebar.temp_chat_title"
+        >
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 10h.01M15 10h.01M12 2a8 8 0 0 0-8 8v12l3-3 2.5 2.5L12 19l2.5 2.5L17 19l3 3V10a8 8 0 0 0-8-8z"></path>
+          </svg>
+          <span data-i18n="sidebar.temp_chat">Temporary Chat</span>
+        </button>
+      </div>
+
+      <div class="sidebar-search">
+        <svg class="ui-icon ui-icon-xs sidebar-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <path d="m21 21-4.3-4.3"></path>
+        </svg>
+        <input
+          id="chat-search-input"
+          class="sidebar-search-input"
+          type="search"
+          placeholder="Search chats... (Ctrl+K)"
+          aria-label="Search chats"
+          autocomplete="off"
+          data-i18n-placeholder="sidebar.search_placeholder"
+          data-i18n-aria-label="sidebar.search_aria"
+        />
+        <button
+          id="chat-search-clear"
+          class="sidebar-search-clear hidden"
+          type="button"
+          title="Clear search"
+          aria-label="Clear search"
+          data-i18n-title="sidebar.search_clear"
+          data-i18n-aria-label="sidebar.search_clear"
+        >
+          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="sidebar-organizer-bar">
+        <button
+          id="new-folder-btn"
+          class="sidebar-org-btn"
+          type="button"
+          title="Create project folder"
+          data-i18n-title="sidebar.new_folder_title"
+        >
+          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 10v6M9 13h6"></path>
+            <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path>
+          </svg>
+          <span data-i18n="sidebar.new_folder">Folder</span>
+        </button>
+        <div class="sidebar-sort-wrap">
+          <select
+            id="chat-sort-select"
+            class="sidebar-sort-select"
+            aria-label="Sort chats"
+            data-i18n-aria-label="sidebar.sort_aria"
+          >
+            <option value="updated" data-i18n="sidebar.sort_updated">Updated</option>
+            <option value="created" data-i18n="sidebar.sort_created">Created</option>
+            <option value="alpha" data-i18n="sidebar.sort_alpha">A–Z</option>
+          </select>
+        </div>
+      </div>
+
+      <nav id="chat-list" class="chat-list" aria-label="Chat list" data-i18n-aria-label="sidebar.chat_list_aria"></nav>
+
+      <!-- Tools and future extensions -->
+      <div class="sidebar-tools">
+        <div class="sidebar-section-label" data-i18n="sidebar.tools_soon">Tools</div>
+        <a
+          id="charts-studio-link"
+          class="sidebar-tool-item"
+          href="/charts"
+          title="Open Chart & Table Studio"
+          data-i18n-title="sidebar.charts_studio_title"
+        >
+          <span class="tool-stub-label">
+            <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 3v18h18"></path>
+              <path d="M18 17V9"></path>
+              <path d="M13 17V5"></path>
+              <path d="M8 17v-3"></path>
+            </svg>
+            <span data-i18n="sidebar.charts_studio">Chart Studio</span>
+          </span>
+          <span class="sidebar-tool-tag is-live" data-i18n="sidebar.studio_tag">Studio</span>
+        </a>
+        <a
+          id="slides-studio-link"
+          class="sidebar-tool-item"
+          href="/slides"
+          title="Open Presentation Studio"
+          data-i18n-title="sidebar.slides_studio_title"
+        >
+          <span class="tool-stub-label">
+            <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 3h20"></path>
+              <path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"></path>
+              <path d="m7 21 5-5 5 5"></path>
+            </svg>
+            <span data-i18n="sidebar.slides_studio">Presentations (PPTX)</span>
+          </span>
+          <span class="sidebar-tool-tag is-live" data-i18n="sidebar.studio_tag">Studio</span>
+        </a>
+        <button
+          class="sidebar-tool-item tool-stub-btn"
+          type="button"
+          data-stub="comfyui"
+          title="Placeholder route /api/images/generate"
+          data-i18n-title="sidebar.images_stub_title"
+        >
+          <span class="tool-stub-label">
+            <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+              <circle cx="8.5" cy="8.5" r="1.5"></circle>
+              <polyline points="21 15 16 10 5 21"></polyline>
+            </svg>
+            <span data-i18n="sidebar.images_stub">Images (ComfyUI)</span>
+          </span>
+          <span class="sidebar-tool-tag stub-tag" data-i18n="sidebar.soon_tag">soon</span>
+        </button>
+      </div>
+
+      <!-- Account card, quota summary, and settings button -->
+      <div id="account-card" class="account-card hidden">
+        <div class="account-top">
+          <div class="account-identity">
+            <span id="account-username" class="account-username">user</span>
+            <span id="account-role-badge" class="role-pill">User</span>
+            <span id="account-pro-badge" class="pro-pill hidden">PRO</span>
+          </div>
+          <span id="quota-badge" class="quota-pill">20/20</span>
+        </div>
+        <div class="account-actions">
+          <button id="open-settings-btn" class="account-btn" type="button">
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+            <span data-i18n="sidebar.settings">Settings</span>
+          </button>
+          <button
+            id="logout-btn"
+            class="account-btn account-btn-muted"
+            type="button"
+            title="Sign out of account"
+            data-i18n="sidebar.logout"
+            data-i18n-title="sidebar.logout_title"
+          >
+            Log out
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div id="workspace-split" class="workspace-split">
+      <!-- Main chat workspace -->
+      <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button
+            id="mobile-menu-btn"
+            class="icon-btn mobile-only"
+            type="button"
+            title="Open menu"
+            aria-label="Open sidebar"
+            data-i18n-title="topbar.open_menu"
+            data-i18n-aria-label="topbar.open_sidebar_aria"
+          >
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+          <h1 id="active-chat-title" class="active-chat-title">New Chat</h1>
+        </div>
+
+        <div class="topbar-controls">
+          <div id="model-picker" class="model-picker">
+            <button
+              id="model-picker-trigger"
+              class="model-picker-trigger"
+              type="button"
+              aria-haspopup="listbox"
+              aria-expanded="false"
+              aria-controls="model-picker-popover"
+              title="Select mode or model"
+              data-i18n-title="topbar.select_model_title"
+            >
+              <span id="model-picker-trigger-icon" class="model-picker-trigger-icon" aria-hidden="true">
+                <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path>
+                </svg>
+              </span>
+              <span id="model-picker-trigger-name" class="model-picker-trigger-name" data-i18n="topbar.auto">Auto</span>
+              <span id="model-picker-trigger-badge" class="model-size-badge badge-tone-auto">Auto</span>
+              <span id="model-picker-trigger-quota" class="model-quota-pill hidden"></span>
+              <svg
+                class="model-picker-chevron"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+
+            <div
+              id="model-picker-popover"
+              class="model-picker-popover"
+              role="listbox"
+              aria-label="Select Model"
+              aria-hidden="true"
+              data-i18n-aria-label="topbar.select_model"
+            >
+              <div class="model-picker-popover-header">
+                <span data-i18n="topbar.select_model">Select Model</span>
+                <span id="model-picker-status-hint" class="model-picker-status-hint">Ollama</span>
+              </div>
+              <div id="model-picker-list" class="model-picker-list"></div>
+              <div id="model-picker-secondary" class="model-picker-secondary"></div>
+            </div>
+          </div>
+
+          <div id="export-menu" class="export-menu">
+            <button
+              id="export-menu-trigger"
+              class="topbar-action-btn export-menu-trigger"
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="export-menu-popover"
+              title="Export current conversation"
+              aria-label="Export conversation"
+              data-i18n-title="topbar.export_title"
+              data-i18n-aria-label="topbar.export_aria"
+            >
+              <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span class="topbar-action-label" data-i18n="topbar.export">Export</span>
+              <svg class="export-menu-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+
+            <div
+              id="export-menu-popover"
+              class="export-menu-popover"
+              role="menu"
+              aria-label="Export conversation"
+              aria-hidden="true"
+              data-i18n-aria-label="topbar.export_aria"
+            >
+              <div class="export-menu-header" data-i18n="export.menu_header">Export format</div>
+              <div class="export-menu-list">
+                <button
+                  id="export-chat-md-btn"
+                  class="export-menu-item"
+                  type="button"
+                  role="menuitem"
+                  data-export-format="md"
+                >
+                  <span class="export-menu-item-icon" aria-hidden="true">
+                    <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path>
+                      <polyline points="14 2 14 8 20 8"></polyline>
+                      <line x1="8" y1="13" x2="16" y2="13"></line>
+                      <line x1="8" y1="17" x2="13" y2="17"></line>
+                    </svg>
+                  </span>
+                  <span class="export-menu-item-body">
+                    <span class="export-menu-item-title" data-i18n="export.format_md">Markdown</span>
+                    <span class="export-menu-item-desc" data-i18n="export.format_md_desc">Formatting &amp; code blocks</span>
+                  </span>
+                  <span class="export-menu-ext">.md</span>
+                </button>
+
+                <button
+                  class="export-menu-item"
+                  type="button"
+                  role="menuitem"
+                  data-export-format="docx"
+                >
+                  <span class="export-menu-item-icon" aria-hidden="true">
+                    <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path>
+                      <polyline points="14 2 14 8 20 8"></polyline>
+                      <path d="M8 13l1.5 5 2-3.5 2 3.5L15 13"></path>
+                    </svg>
+                  </span>
+                  <span class="export-menu-item-body">
+                    <span class="export-menu-item-title" data-i18n="export.format_docx">Microsoft Word</span>
+                    <span class="export-menu-item-desc" data-i18n="export.format_docx_desc">Styled document with headings</span>
+                  </span>
+                  <span class="export-menu-ext">.docx</span>
+                </button>
+
+                <button
+                  class="export-menu-item"
+                  type="button"
+                  role="menuitem"
+                  data-export-format="html"
+                >
+                  <span class="export-menu-item-icon" aria-hidden="true">
+                    <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="16 18 22 12 16 6"></polyline>
+                      <polyline points="8 6 2 12 8 18"></polyline>
+                    </svg>
+                  </span>
+                  <span class="export-menu-item-body">
+                    <span class="export-menu-item-title" data-i18n="export.format_html">HTML Document</span>
+                    <span class="export-menu-item-desc" data-i18n="export.format_html_desc">Standalone readable web page</span>
+                  </span>
+                  <span class="export-menu-ext">.html</span>
+                </button>
+
+                <button
+                  class="export-menu-item"
+                  type="button"
+                  role="menuitem"
+                  data-export-format="txt"
+                >
+                  <span class="export-menu-item-icon" aria-hidden="true">
+                    <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <line x1="4" y1="6" x2="20" y2="6"></line>
+                      <line x1="4" y1="12" x2="20" y2="12"></line>
+                      <line x1="4" y1="18" x2="14" y2="18"></line>
+                    </svg>
+                  </span>
+                  <span class="export-menu-item-body">
+                    <span class="export-menu-item-title" data-i18n="export.format_txt">Plain Text</span>
+                    <span class="export-menu-item-desc" data-i18n="export.format_txt_desc">Clean text without markup</span>
+                  </span>
+                  <span class="export-menu-ext">.txt</span>
+                </button>
+
+                <button
+                  class="export-menu-item"
+                  type="button"
+                  role="menuitem"
+                  data-export-format="json"
+                >
+                  <span class="export-menu-item-icon" aria-hidden="true">
+                    <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"></path>
+                      <path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"></path>
+                    </svg>
+                  </span>
+                  <span class="export-menu-item-body">
+                    <span class="export-menu-item-title" data-i18n="export.format_json">JSON Data</span>
+                    <span class="export-menu-item-desc" data-i18n="export.format_json_desc">Structured messages &amp; metadata</span>
+                  </span>
+                  <span class="export-menu-ext">.json</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Temporary chat (Incognito) banner -->
+      <div id="incognito-banner" class="incognito-banner hidden" role="status">
+        <div class="incognito-banner-info">
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 10h.01M15 10h.01M12 2a8 8 0 0 0-8 8v12l3-3 2.5 2.5L12 19l2.5 2.5L17 19l3 3V10a8 8 0 0 0-8-8z"></path>
+          </svg>
+          <span data-i18n="incognito.banner">Temporary Chat (Incognito): history is not saved and global memory is disabled.</span>
+        </div>
+        <button id="exit-incognito-btn" class="incognito-exit-btn" type="button" data-i18n="incognito.exit_btn">
+          Standard Chat
+        </button>
+      </div>
+
+      <!-- Active neural TTS playback bar -->
+      <div id="tts-player-bar" class="tts-player-bar hidden" aria-live="polite">
+        <div class="tts-player-info">
+          <span class="tts-wave-bars" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </span>
+          <span id="tts-player-status" data-i18n="tts.speaking">Speaking response...</span>
+        </div>
+        <div class="tts-player-controls">
+          <select id="tts-quick-voice" class="tts-quick-select" aria-label="Speech voice" data-i18n-aria-label="tts.voice_aria"></select>
+          <button id="tts-pause-btn" class="account-btn tts-ctrl-btn" type="button" data-i18n="tts.pause">
+            Pause
+          </button>
+          <button id="tts-stop-btn" class="stop-btn tts-stop-mini" type="button">
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="6" y="6" width="12" height="12" rx="1"></rect>
+            </svg>
+            <span data-i18n="tts.stop">Stop</span>
+          </button>
+        </div>
+      </div>
+
+      <section id="messages-container" class="messages-container" aria-live="polite">
+        <div id="welcome-screen" class="welcome-screen">
+          <div class="welcome-badge">Ilkor AI</div>
+          <h2 id="welcome-title" class="welcome-title"><span class="gradient-text">Ilkor AI</span></h2>
+          <p class="welcome-subtitle">
+            <span data-i18n="welcome.subtitle_prefix">In </span>
+            <strong data-i18n="welcome.subtitle_auto">Auto</strong>
+            <span data-i18n="welcome.subtitle_mid1"> mode, the portal selects the right tier for each task: </span>
+            <span class="inline-model-pill">
+              <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"></path>
+                <line x1="16" y1="8" x2="2" y2="22"></line>
+                <line x1="17.5" y1="15" x2="9" y2="15"></line>
+              </svg>
+              <span>Ilkor AI 1.5 Flash-Lite</span>
+            </span>
+            <span data-i18n="welcome.subtitle_mid2"> for instant answers, </span>
+            <span class="inline-model-pill">
+              <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+              </svg>
+              <span>Ilkor AI 1.5 Flash</span>
+            </span>
+            <span data-i18n="welcome.subtitle_mid3"> for daily tasks and reasoning, or </span>
+            <span class="inline-model-pill">
+              <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path>
+                <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"></path>
+                <path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"></path>
+              </svg>
+              <span>Ilkor AI 1.0 Pro</span>
+            </span>
+            <span data-i18n="welcome.subtitle_suffix"> for deep analysis. Supports RAG web search, images, files, and voice.</span>
+          </p>
+
+          <div class="starter-grid">
+            <button
+              class="starter-card"
+              type="button"
+              data-prompt="Write an async Python JSON log parser with error handling and a runnable example."
+              data-i18n-prompt="welcome.starter1_prompt"
+            >
+              <span class="starter-icon">
+                <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="16 18 22 12 16 6"></polyline>
+                  <polyline points="8 6 2 12 8 18"></polyline>
+                </svg>
+              </span>
+              <span class="starter-label" data-i18n="welcome.starter1_label">Code & Scripts</span>
+              <span class="starter-text" data-i18n="welcome.starter1_text">Async Python JSON log parser with error handling</span>
+            </button>
+
+            <button
+              class="starter-card"
+              type="button"
+              data-prompt="Create a single-file HTML Snake mini-game with a neon design, score counter, and arrow-key controls."
+              data-i18n-prompt="welcome.starter2_prompt"
+            >
+              <span class="starter-icon">
+                <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+                  <path d="M3 9h18M9 21V9"></path>
+                </svg>
+              </span>
+              <span class="starter-label" data-i18n="welcome.starter2_label">Interactive Canvas</span>
+              <span class="starter-text" data-i18n="welcome.starter2_text">HTML/Canvas Snake mini-game running in Live Preview</span>
+            </button>
+
+            <button
+              class="starter-card"
+              type="button"
+              data-prompt="A client needs an auto-service CRM with online booking and Telegram alerts. Break down the specs, propose an architecture, and estimate milestones."
+              data-i18n-prompt="welcome.starter3_prompt"
+            >
+              <span class="starter-icon">
+                <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 3v18h18"></path>
+                  <path d="M18 17V9M13 17V5M8 17v-3"></path>
+                </svg>
+              </span>
+              <span class="starter-label" data-i18n="welcome.starter3_label">Specs & Architecture</span>
+              <span class="starter-text" data-i18n="welcome.starter3_text">Break down an auto-service CRM spec, stack and milestones</span>
+            </button>
+
+            <button
+              class="starter-card"
+              type="button"
+              data-prompt="Explain in simple words how vector search works and why it is useful for a company knowledge base."
+              data-i18n-prompt="welcome.starter4_prompt"
+            >
+              <span class="starter-icon">
+                <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="2" y1="12" x2="22" y2="12"></line>
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                </svg>
+              </span>
+              <span class="starter-label" data-i18n="welcome.starter4_label">Concepts & Ideas</span>
+              <span class="starter-text" data-i18n="welcome.starter4_text">Explain in simple terms how vector search works</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="messages-list" class="messages-list"></div>
+      </section>
+
+      <footer class="composer-wrapper">
+        <!-- Targeted source search configuration drawer -->
+        <div id="targeted-panel" class="targeted-panel hidden" aria-label="Targeted search settings" data-i18n-aria-label="composer.targeted_panel_aria">
+          <div class="targeted-panel-header">
+            <span class="targeted-panel-title">
+              <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"></circle>
+                <circle cx="12" cy="12" r="6"></circle>
+                <circle cx="12" cy="12" r="2"></circle>
+              </svg>
+              <span data-i18n="composer.targeted_panel_title">Targeted source search (site: operator)</span>
+            </span>
+          </div>
+          <div id="preset-chips" class="preset-chips">
+            <button
+              class="preset-chip"
+              type="button"
+              data-preset="python_docs"
+              title="docs.python.org, fastapi.tiangolo.com, docs.aiogram.dev, docs.pydantic.dev"
+            >
+              <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m18 16 4-4-4-4M6 8l-4 4 4 4m8.5-12-5 16"></path>
+              </svg>
+              <span data-i18n="composer.preset_python">Python / FastAPI / aiogram Docs</span>
+            </button>
+            <button
+              class="preset-chip"
+              type="button"
+              data-preset="news"
+              title="habr.com, rbc.ru, techcrunch.com, theverge.com, reuters.com"
+            >
+              <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"></path>
+                <path d="M18 14h-8M15 18h-5M10 6h8v4h-8V6Z"></path>
+              </svg>
+              <span data-i18n="composer.preset_news">News</span>
+            </button>
+            <button
+              class="preset-chip"
+              type="button"
+              data-preset="github"
+              title="github.com"
+            >
+              <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="6" y1="3" x2="6" y2="15"></line>
+                <circle cx="18" cy="6" r="3"></circle>
+                <circle cx="6" cy="18" r="3"></circle>
+                <path d="M18 9a9 9 0 0 1-9 9"></path>
+              </svg>
+              <span data-i18n="composer.preset_github">GitHub</span>
+            </button>
+          </div>
+          <div class="custom-domains-row">
+            <input
+              id="custom-domains-input"
+              class="custom-domains-input"
+              type="text"
+              placeholder="Custom domains comma-separated (e.g. habr.com, stackoverflow.com)"
+              aria-label="Custom domains for targeted search"
+              data-i18n-placeholder="composer.custom_domains_placeholder"
+              data-i18n-aria-label="composer.custom_domains_aria"
+            />
+          </div>
+        </div>
+
+        <form id="chat-form" class="composer-box">
+          <!-- Attached files preview bar -->
+          <div id="attachments-bar" class="attachments-bar hidden" aria-label="Attached files" data-i18n-aria-label="composer.attachments_aria"></div>
+
+          <textarea
+            id="chat-input"
+            class="chat-input"
+            rows="1"
+            placeholder="Message Ilkor AI or attach a file..."
+            aria-label="Message input"
+            data-i18n-placeholder="composer.placeholder"
+            data-i18n-aria-label="composer.input_aria"
+          ></textarea>
+
+          <input
+            id="file-upload-input"
+            type="file"
+            class="hidden"
+            multiple
+            accept=".py,.txt,.md,.json,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.zip,.png,.jpg,.jpeg,.webp"
+          />
+
+          <div class="composer-toolbar">
+            <div class="search-toggles" role="group" aria-label="Message tools" data-i18n-aria-label="composer.tools_aria">
+              <button
+                id="attach-file-btn"
+                class="search-toggle-btn"
+                type="button"
+                title="Attach file or image (.py, .txt, .md, .json, .pdf, .docx, .zip, .png, .jpg, .webp)"
+                data-i18n-title="composer.attach_title"
+              >
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+                </svg>
+                <span data-i18n="composer.attach_btn">File</span>
+              </button>
+              <button
+                id="web-search-btn"
+                class="search-toggle-btn"
+                type="button"
+                aria-pressed="false"
+                title="Search up-to-date information across the web"
+                data-i18n-title="composer.web_search_title"
+              >
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="2" y1="12" x2="22" y2="12"></line>
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                </svg>
+                <span data-i18n="composer.web_search">Web Search</span>
+              </button>
+              <button
+                id="targeted-search-btn"
+                class="search-toggle-btn"
+                type="button"
+                aria-pressed="false"
+                title="Select presets or specify custom domains via site:"
+                data-i18n-title="composer.targeted_search_title"
+              >
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <circle cx="12" cy="12" r="6"></circle>
+                  <circle cx="12" cy="12" r="2"></circle>
+                </svg>
+                <span data-i18n="composer.targeted_search">Targeted Search</span>
+              </button>
+              <button
+                id="think-toggle-btn"
+                class="search-toggle-btn thinking-toggle-btn"
+                type="button"
+                aria-pressed="false"
+                title="Thoughts: default for selected mode"
+                data-i18n-title="composer.think_title_default"
+              >
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path>
+                  <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"></path>
+                </svg>
+                <span data-i18n="composer.think">Thoughts</span>
+              </button>
+
+              <div id="thinking-depth-picker" class="thinking-depth-picker">
+                <button
+                  id="thinking-depth-btn"
+                  class="search-toggle-btn thinking-depth-btn"
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded="false"
+                  aria-pressed="false"
+                  aria-controls="thinking-depth-popover"
+                  title="Analysis depth: Auto"
+                  data-i18n-title="thinking_depth.btn_title_auto"
+                >
+                  <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 18h6"></path>
+                    <path d="M10 22h4"></path>
+                    <path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"></path>
+                  </svg>
+                  <span id="thinking-depth-btn-label" data-i18n="thinking_depth.label_auto">Thinking: Auto</span>
+                  <svg class="thinking-depth-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                  </svg>
+                </button>
+                <div
+                  id="thinking-depth-popover"
+                  class="thinking-depth-popover hidden"
+                  role="listbox"
+                  aria-label="Analysis depth"
+                  data-i18n-aria-label="thinking_depth.popover_aria"
+                ></div>
+              </div>
+            </div>
+
+            <div class="composer-actions">
+              <button
+                id="mic-btn"
+                class="composer-icon-btn"
+                type="button"
+                title="Voice input (microphone)"
+                aria-label="Voice input"
+                aria-pressed="false"
+                data-i18n-title="composer.mic_start"
+                data-i18n-aria-label="composer.mic_aria"
+              >
+                <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                  <line x1="12" y1="19" x2="12" y2="22"></line>
+                </svg>
+              </button>
+              <button
+                id="stop-btn"
+                class="stop-btn hidden"
+                type="button"
+                title="Stop generation"
+                aria-label="Stop generation"
+                data-i18n-title="composer.stop_title"
+                data-i18n-aria-label="composer.stop_aria"
+              >
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="6" y="6" width="12" height="12" rx="1"></rect>
+                </svg>
+                <span data-i18n="composer.stop">Stop</span>
+              </button>
+              <button
+                id="send-btn"
+                class="send-btn"
+                type="submit"
+                title="Send message (Enter)"
+                aria-label="Send message"
+                data-i18n-title="composer.send_title"
+                data-i18n-aria-label="composer.send_aria"
+              >
+                <span class="sr-only" data-i18n="composer.send">Send</span>
+                <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 19V5M5 12l7-7 7 7"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </form>
+        <div id="mode-hint" class="mode-hint" data-i18n="model.hint_auto">
+          Auto mode: smart router chooses Ilkor AI 1.5 Flash-Lite, Ilkor AI 1.5 Flash, or Ilkor AI 1.0 Pro by complexity
+        </div>
+      </footer>
+      </main>
+
+      <!-- Slide-over live preview drawer (Canvas / Artifacts) -->
+      <aside
+        id="canvas-drawer"
+        class="canvas-drawer"
+        aria-label="Live Preview"
+        aria-hidden="true"
+        data-i18n-aria-label="canvas.title"
+      >
+        <header class="canvas-header">
+          <div class="canvas-header-top">
+            <div class="canvas-title-group">
+              <h2 id="canvas-title" class="canvas-title" data-i18n="canvas.title">Live Preview</h2>
+              <span id="canvas-meta-badge" class="canvas-meta-badge hidden"></span>
+            </div>
+            <button
+              id="canvas-close-btn"
+              class="icon-btn canvas-close-btn"
+              type="button"
+              title="Close preview (Esc)"
+              aria-label="Close preview"
+              data-i18n-title="canvas.close_title"
+              data-i18n-aria-label="canvas.close_aria"
+            >
+              <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 6 6 18M6 6l12 12"></path>
+              </svg>
+            </button>
+          </div>
+
+          <div class="canvas-toolbar">
+            <div class="canvas-segmented" role="tablist" aria-label="View mode" data-i18n-aria-label="canvas.view_mode_aria">
+              <button
+                id="canvas-tab-preview"
+                class="canvas-seg-btn active"
+                type="button"
+                role="tab"
+                aria-selected="true"
+                data-canvas-tab="preview"
+                data-i18n="canvas.preview"
+              >
+                Preview
+              </button>
+              <button
+                id="canvas-tab-code"
+                class="canvas-seg-btn"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                data-canvas-tab="code"
+                data-i18n="canvas.code"
+              >
+                Code
+              </button>
+            </div>
+
+            <div class="canvas-segmented" role="group" aria-label="Screen size" data-i18n-aria-label="canvas.viewport_aria">
+              <button
+                id="canvas-vp-desktop"
+                class="canvas-seg-btn active"
+                type="button"
+                aria-pressed="true"
+                data-canvas-viewport="desktop"
+                title="Full width (100%)"
+                data-i18n-title="canvas.desktop_title"
+              >
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+                  <line x1="8" y1="21" x2="16" y2="21"></line>
+                  <line x1="12" y1="17" x2="12" y2="21"></line>
+                </svg>
+                <span data-i18n="canvas.desktop">Desktop</span>
+              </button>
+              <button
+                id="canvas-vp-mobile"
+                class="canvas-seg-btn"
+                type="button"
+                aria-pressed="false"
+                data-canvas-viewport="mobile"
+                title="Mobile frame (375px)"
+                data-i18n-title="canvas.mobile_title"
+              >
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
+                  <line x1="12" y1="18" x2="12.01" y2="18"></line>
+                </svg>
+                <span data-i18n="canvas.mobile">Mobile</span>
+              </button>
+            </div>
+
+            <div class="canvas-toolbar-actions">
+              <button
+                id="canvas-reload-btn"
+                class="canvas-action-btn"
+                type="button"
+                title="Restart scripts and animations"
+                data-i18n-title="canvas.reload_title"
+              >
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="23 4 23 10 17 10"></polyline>
+                  <polyline points="1 20 1 14 7 14"></polyline>
+                  <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                </svg>
+                <span data-i18n="canvas.reload">Reload</span>
+              </button>
+              <button
+                id="canvas-download-btn"
+                class="canvas-action-btn canvas-action-primary"
+                type="button"
+                title="Download standalone HTML file"
+                data-i18n-title="canvas.download_title"
+              >
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span data-i18n="canvas.download_html">Download .html</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <div class="canvas-body">
+          <div id="canvas-preview-pane" class="canvas-preview-pane">
+            <div id="canvas-stage" class="canvas-stage">
+              <div id="canvas-frame-shell" class="canvas-frame-shell">
+                <iframe
+                  id="canvas-iframe"
+                  class="canvas-iframe"
+                  title="Live code preview"
+                  data-i18n-title="canvas.iframe_title"
+                  sandbox="allow-scripts allow-modals allow-forms"
+                ></iframe>
+              </div>
+            </div>
+          </div>
+
+          <div id="canvas-code-pane" class="canvas-code-pane hidden">
+            <div class="canvas-code-bar">
+              <span class="canvas-code-lang">html</span>
+              <button id="canvas-copy-code-btn" class="copy-code-btn" type="button" data-i18n="canvas.copy_code">
+                Copy code
+              </button>
+            </div>
+            <pre class="canvas-code-pre"><code id="canvas-code-block" class="language-html"></code></pre>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Login / registration modal -->
+  <div id="auth-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <div class="auth-card">
+      <div class="auth-header">
+        <span class="brand-logo" aria-hidden="true">I</span>
+        <div>
+          <h2 id="auth-title" class="auth-title">Ilkor AI</h2>
+          <p class="auth-subtitle" data-i18n="auth.subtitle">Account sign in</p>
+        </div>
+        <select
+          id="auth-lang-select"
+          class="auth-lang-select"
+          aria-label="Interface language"
+          data-i18n-aria-label="interface.lang_aria"
+        >
+          <option value="en">EN</option>
+          <option value="ru">RU</option>
+          <option value="ka">KA</option>
+        </select>
+      </div>
+
+      <div id="first-admin-notice" class="first-admin-notice hidden">
+        <span data-i18n="auth.first_admin_prefix">The first registered user will automatically receive the </span><strong>admin</strong><span data-i18n="auth.first_admin_suffix"> role (unlimited access and admin panel).</span>
+      </div>
+
+      <div class="auth-tabs" role="tablist">
+        <button id="auth-tab-login" class="auth-tab-btn active" type="button" data-auth-tab="login" data-i18n="auth.tab_login">
+          Sign In
+        </button>
+        <button id="auth-tab-register" class="auth-tab-btn" type="button" data-auth-tab="register" data-i18n="auth.tab_register">
+          Register
+        </button>
+      </div>
+
+      <form id="auth-form" class="auth-form" novalidate>
+        <label class="field-label">
+          <span data-i18n="auth.username">Username</span>
+          <input
+            id="auth-username"
+            class="text-input"
+            type="text"
+            autocomplete="username"
+            minlength="3"
+            maxlength="32"
+            placeholder="For example: ilkor"
+            data-i18n-placeholder="auth.username_placeholder"
+            required
+          />
+        </label>
+
+        <label class="field-label">
+          <span data-i18n="auth.password">Password</span>
+          <input
+            id="auth-password"
+            class="text-input"
+            type="password"
+            autocomplete="current-password"
+            placeholder="Minimum 8 characters"
+            data-i18n-placeholder="auth.password_placeholder"
+            required
+          />
+        </label>
+
+        <div id="auth-error" class="auth-error hidden" role="alert" aria-live="polite"></div>
+
+        <button id="auth-submit-btn" class="primary-btn" type="submit" data-i18n="auth.submit_login">
+          Sign In
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Portal settings modal -->
+  <div id="settings-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="settings-title" class="modal-title" data-i18n="settings.title">Portal Settings</h2>
+        <button
+          id="close-settings-btn"
+          class="icon-btn"
+          type="button"
+          aria-label="Close settings"
+          data-i18n-aria-label="settings.close_aria"
+        >
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-tabs" role="tablist">
+        <button class="modal-tab-btn active" type="button" data-settings-tab="interface">
+          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle>
+            <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle>
+            <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle>
+            <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle>
+            <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>
+          </svg>
+          <span data-i18n="settings.tab_interface">Interface</span>
+        </button>
+        <button class="modal-tab-btn" type="button" data-settings-tab="memory">
+          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path>
+            <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"></path>
+          </svg>
+          <span data-i18n="settings.tab_memory">Global Memory</span>
+        </button>
+        <button class="modal-tab-btn" type="button" data-settings-tab="subscription">
+          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 3h12l4 6-10 13L2 9Z"></path>
+            <path d="M11 3 8 9l4 13 4-13-3-6"></path>
+            <path d="M2 9h20"></path>
+          </svg>
+          <span data-i18n="settings.tab_subscription">Subscription</span>
+        </button>
+        <button class="modal-tab-btn" type="button" data-settings-tab="tts">
+          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <span data-i18n="settings.tab_tts">Voice (TTS)</span>
+        </button>
+        <button id="admin-tab-btn" class="modal-tab-btn hidden" type="button" data-settings-tab="admin">
+          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"></path>
+          </svg>
+          <span data-i18n="settings.tab_admin">Admin Panel</span>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Tab: Interface (Language & Color Theme) -->
+        <section id="tab-interface" class="settings-panel">
+          <div class="panel-intro">
+            <p data-i18n="interface.intro">
+              Customize the interface language and visual color theme. All changes apply instantly without reloading the page.
+            </p>
+          </div>
+
+          <div class="interface-block">
+            <div class="interface-block-header">
+              <h3 class="interface-block-title" data-i18n="interface.lang_title">Language</h3>
+              <p class="interface-block-desc" data-i18n="interface.lang_desc">
+                Choose the display language for menus, buttons, tooltips, and system notices.
+              </p>
+            </div>
+            <select
+              id="interface-lang-select"
+              class="text-input interface-lang-select"
+              aria-label="Interface language"
+              data-i18n-aria-label="interface.lang_aria"
+            >
+              <option value="en" data-i18n="interface.lang_en">English (Default)</option>
+              <option value="ru" data-i18n="interface.lang_ru">Русский</option>
+              <option value="ka">ქართული</option>
+            </select>
+          </div>
+
+          <div class="interface-block">
+            <div class="interface-block-header">
+              <h3 class="interface-block-title" data-i18n="interface.theme_title">Color Theme</h3>
+              <p class="interface-block-desc" data-i18n="interface.theme_desc">
+                Pick a palette for backgrounds, cards, borders, and highlights.
+              </p>
+            </div>
+            <div
+              id="interface-theme-grid"
+              class="theme-cards-grid"
+              role="radiogroup"
+              aria-label="Color Theme"
+              data-i18n-aria-label="interface.theme_title"
+            >
+              <button class="theme-card active" type="button" data-theme-option="cream" aria-pressed="true">
+                <span class="theme-swatch theme-swatch-cream" aria-hidden="true">
+                  <svg class="theme-swatch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M17 8h1a4 4 0 1 1 0 8h-1"></path>
+                    <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"></path>
+                    <line x1="6" y1="2" x2="6" y2="4"></line>
+                    <line x1="10" y1="2" x2="10" y2="4"></line>
+                    <line x1="14" y1="2" x2="14" y2="4"></line>
+                  </svg>
+                </span>
+                <span class="theme-card-info">
+                  <span class="theme-card-name" data-i18n="theme.cream">Warm Cream</span>
+                  <span class="theme-card-desc" data-i18n="theme.cream_desc">Default warm ivory palette</span>
+                </span>
+                <span class="theme-card-check" aria-hidden="true">
+                  <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                  </svg>
+                </span>
+              </button>
+
+              <button class="theme-card" type="button" data-theme-option="light" aria-pressed="false">
+                <span class="theme-swatch theme-swatch-light" aria-hidden="true">
+                  <svg class="theme-swatch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="4"></circle>
+                    <path d="M12 2v2"></path>
+                    <path d="M12 20v2"></path>
+                    <path d="m4.93 4.93 1.41 1.41"></path>
+                    <path d="m17.66 17.66 1.41 1.41"></path>
+                    <path d="M2 12h2"></path>
+                    <path d="M20 12h2"></path>
+                    <path d="m6.34 17.66-1.41 1.41"></path>
+                    <path d="m19.07 4.93-1.41 1.41"></path>
+                  </svg>
+                </span>
+                <span class="theme-card-info">
+                  <span class="theme-card-name" data-i18n="theme.light">Daylight Light</span>
+                  <span class="theme-card-desc" data-i18n="theme.light_desc">Pure crisp white &amp; high contrast</span>
+                </span>
+                <span class="theme-card-check" aria-hidden="true">
+                  <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                  </svg>
+                </span>
+              </button>
+
+              <button class="theme-card" type="button" data-theme-option="dark" aria-pressed="false">
+                <span class="theme-swatch theme-swatch-dark" aria-hidden="true">
+                  <svg class="theme-swatch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+                  </svg>
+                </span>
+                <span class="theme-card-info">
+                  <span class="theme-card-name" data-i18n="theme.dark">Obsidian Dark</span>
+                  <span class="theme-card-desc" data-i18n="theme.dark_desc">Deep graphite dark palette</span>
+                </span>
+                <span class="theme-card-check" aria-hidden="true">
+                  <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                  </svg>
+                </span>
+              </button>
+
+              <button class="theme-card" type="button" data-theme-option="midnight" aria-pressed="false">
+                <span class="theme-swatch theme-swatch-midnight" aria-hidden="true">
+                  <svg class="theme-swatch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path>
+                    <path d="M20 3v4"></path>
+                    <path d="M22 5h-4"></path>
+                  </svg>
+                </span>
+                <span class="theme-card-info">
+                  <span class="theme-card-name" data-i18n="theme.midnight">Midnight Blue</span>
+                  <span class="theme-card-desc" data-i18n="theme.midnight_desc">Deep navy with sky-blue accents</span>
+                </span>
+                <span class="theme-card-check" aria-hidden="true">
+                  <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                  </svg>
+                </span>
+              </button>
+
+              <button class="theme-card" type="button" data-theme-option="emerald" aria-pressed="false">
+                <span class="theme-swatch theme-swatch-emerald" aria-hidden="true">
+                  <svg class="theme-swatch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"></path>
+                    <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"></path>
+                  </svg>
+                </span>
+                <span class="theme-card-info">
+                  <span class="theme-card-name" data-i18n="theme.emerald">Emerald Matrix</span>
+                  <span class="theme-card-desc" data-i18n="theme.emerald_desc">Dark forest with mint accents</span>
+                </span>
+                <span class="theme-card-check" aria-hidden="true">
+                  <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                  </svg>
+                </span>
+              </button>
+
+              <button class="theme-card" type="button" data-theme-option="nordic" aria-pressed="false">
+                <span class="theme-swatch theme-swatch-nordic" aria-hidden="true">
+                  <svg class="theme-swatch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="2" y1="12" x2="22" y2="12"></line>
+                    <line x1="12" y1="2" x2="12" y2="22"></line>
+                    <path d="m20 16-4-4 4-4"></path>
+                    <path d="m4 8 4 4-4 4"></path>
+                    <path d="m16 4-4 4-4-4"></path>
+                    <path d="m8 20 4-4 4 4"></path>
+                  </svg>
+                </span>
+                <span class="theme-card-info">
+                  <span class="theme-card-name" data-i18n="theme.nordic">Nordic Slate</span>
+                  <span class="theme-card-desc" data-i18n="theme.nordic_desc">Cool blue-gray graphite with icy blue accents</span>
+                </span>
+                <span class="theme-card-check" aria-hidden="true">
+                  <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                  </svg>
+                </span>
+              </button>
+
+              <button class="theme-card" type="button" data-theme-option="amethyst" aria-pressed="false">
+                <span class="theme-swatch theme-swatch-amethyst" aria-hidden="true">
+                  <svg class="theme-swatch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M6 3h12l4 6-10 13L2 9Z"></path>
+                    <path d="M11 3 8 9l4 13 4-13-3-6"></path>
+                    <path d="M2 9h20"></path>
+                  </svg>
+                </span>
+                <span class="theme-card-info">
+                  <span class="theme-card-name" data-i18n="theme.amethyst">Royal Amethyst</span>
+                  <span class="theme-card-desc" data-i18n="theme.amethyst_desc">Deep twilight violet with soft lavender accents</span>
+                </span>
+                <span class="theme-card-check" aria-hidden="true">
+                  <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                  </svg>
+                </span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab: Global Memory -->
+        <section id="tab-memory" class="settings-panel hidden">
+          <div class="panel-intro">
+            <p data-i18n="memory.intro">
+              Important long-term facts (name, stack, projects, preferences) are automatically added to the system prompt across all your chats.
+            </p>
+            <button id="memory-clear-btn" class="danger-outline-btn" type="button" data-i18n="memory.clear_all">
+              Clear All
+            </button>
+          </div>
+
+          <form id="memory-add-form" class="memory-add-form">
+            <input
+              id="memory-fact-input"
+              class="text-input"
+              type="text"
+              maxlength="240"
+              placeholder="Add a fact manually (e.g. Building backends with FastAPI and Python)"
+              data-i18n-placeholder="memory.input_placeholder"
+            />
+            <button class="primary-btn compact-btn" type="submit" data-i18n="memory.add_btn">Add</button>
+          </form>
+
+          <div id="memory-list" class="memory-list"></div>
+        </section>
+
+        <!-- Tab: Subscription -->
+        <section id="tab-subscription" class="settings-panel hidden">
+          <div class="panel-intro">
+            <p data-i18n="sub.intro">
+              Plan tiers and promo code redemption. Your plan and role control access to Ilkor AI 1.0 Pro and daily message quotas.
+            </p>
+          </div>
+
+          <div id="subscription-status-banner" class="subscription-status-banner" data-i18n="sub.loading">
+            Loading current status...
+          </div>
+
+          <div class="plans-grid">
+            <div id="plan-card-free" class="plan-card">
+              <div class="plan-card-top">
+                <h3 class="plan-name">Free</h3>
+                <span class="plan-price" data-i18n="sub.free_price">0 RUB / mo</span>
+              </div>
+              <ul class="plan-features">
+                <li data-i18n="sub.free_f1">Per-model limits: 100 (1.5 Flash-Lite) / 20 (1.5 Flash)</li>
+                <li data-i18n="sub.free_f2">2 daily trial requests to Ilkor AI 1.0 Pro</li>
+                <li data-i18n="sub.free_f3">Dual-mode RAG web search, photos, and files</li>
+                <li data-i18n="sub.free_f4">Global memory and neural text-to-speech</li>
+              </ul>
+              <div id="free-plan-status" class="plan-status-tag" data-i18n="sub.free_base">Base plan</div>
+            </div>
+
+            <div id="plan-card-pro" class="plan-card plan-pro">
+              <div class="plan-card-top">
+                <h3 class="plan-name">Ilkor Pro <span class="pro-pill">PRO</span></h3>
+                <span class="plan-price" data-i18n="sub.pro_price">Promo code</span>
+              </div>
+              <ul class="plan-features">
+                <li><strong data-i18n="sub.pro_f1_strong">Up to 40 daily requests to Ilkor AI 1.0 Pro</strong><span data-i18n="sub.pro_f1_rest"> and Think mode</span></li>
+                <li data-i18n="sub.pro_f2">Expanded limits: Unlimited (1.5 Flash-Lite) / 120 (1.5 Flash)</li>
+                <li data-i18n="sub.pro_f3">Smart Auto routing of complex tasks, files, and search to Pro</li>
+                <li data-i18n="sub.pro_f4">Activated via promo code or by an administrator</li>
+              </ul>
+              <div id="pro-plan-status" class="plan-status-tag" data-i18n="sub.pro_by_promo">Via promo code or administrator</div>
+            </div>
+          </div>
+
+          <div id="pro-promo-notice" class="promo-redeem-notice" data-i18n="sub.pro_notice">
+            The Pro plan is currently available via promo code or administrator grant. Card billing coming soon.
+          </div>
+
+          <div class="promo-redeem-card">
+            <div class="promo-redeem-header">
+              <strong id="promo-redeem-title" data-i18n="sub.promo_has">Have a promo code?</strong>
+              <span id="promo-redeem-subtitle" data-i18n="sub.promo_subtitle_default">Redeem a code to activate or extend your Pro subscription.</span>
+            </div>
+            <form id="promo-redeem-form" class="promo-redeem-form">
+              <input
+                id="promo-code-input"
+                class="text-input"
+                type="text"
+                maxlength="40"
+                placeholder="For example: ILKOR-PRO-30"
+                aria-label="Subscription promo code"
+                data-i18n-placeholder="sub.promo_placeholder"
+                data-i18n-aria-label="sub.promo_aria"
+                required
+              />
+              <button id="promo-redeem-btn" class="primary-btn compact-btn" type="submit" data-i18n="sub.promo_btn">
+                Redeem
+              </button>
+            </form>
+            <div id="promo-redeem-msg" class="promo-redeem-msg hidden" role="status"></div>
+          </div>
+        </section>
+
+        <!-- Tab: Neural TTS (edge-tts) -->
+        <section id="tab-tts" class="settings-panel hidden">
+          <div class="panel-intro">
+            <p data-i18n="tts.intro">Configure neural text-to-speech responses via local backend.</p>
+          </div>
+
+          <div class="tts-settings-grid">
+            <label class="field-label">
+              <span data-i18n="tts.voice_label">Voice</span>
+              <select id="tts-voice-select" class="text-input"></select>
+            </label>
+
+            <label class="field-label">
+              <span><span data-i18n="tts.speed_label">Speech rate:</span> <strong id="tts-rate-value">1.0x</strong></span>
+              <input
+                id="tts-rate-input"
+                type="range"
+                min="0.7"
+                max="1.6"
+                step="0.05"
+                value="1.0"
+              />
+            </label>
+
+            <div class="tts-test-actions">
+              <button id="tts-test-btn" class="primary-btn compact-btn" type="button">
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                </svg>
+                <span data-i18n="tts.test_voice">Test Voice</span>
+              </button>
+              <button id="tts-stop-test-btn" class="account-btn" type="button">
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="6" y="6" width="12" height="12" rx="1"></rect>
+                </svg>
+                <span data-i18n="tts.stop">Stop</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab: Admin Panel -->
+        <section id="tab-admin" class="settings-panel hidden">
+          <!-- Ollama engine monitoring and summary stats -->
+          <div class="admin-overview-bar">
+            <div class="admin-engine-pills">
+              <span id="admin-ollama-flash-lite-15" class="engine-pill offline">
+                <span class="status-dot"></span>
+                <span>ilkor-1.5-flash-lite: ...</span>
+              </span>
+              <span id="admin-ollama-flash-lite" class="engine-pill offline">
+                <span class="status-dot"></span>
+                <span>ilkor-ai-flash-lite: ...</span>
+              </span>
+              <span id="admin-ollama-flash" class="engine-pill offline">
+                <span class="status-dot"></span>
+                <span>ilkor-ai-flash: ...</span>
+              </span>
+              <span id="admin-ollama-pro" class="engine-pill offline">
+                <span class="status-dot"></span>
+                <span>ilkor-ai-pro: ...</span>
+              </span>
+              <span id="admin-ollama-vision" class="engine-pill offline">
+                <span class="status-dot"></span>
+                <span>ilkor-vision: ...</span>
+              </span>
+            </div>
+            <button id="admin-refresh-btn" class="account-btn" type="button">
+              <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <polyline points="1 20 1 14 7 14"></polyline>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+              </svg>
+              <span data-i18n="admin.refresh">Refresh</span>
+            </button>
+          </div>
+
+          <div class="admin-summary-grid">
+            <div class="admin-stat-card">
+              <span class="admin-stat-label" data-i18n="admin.stat_users">Total Users</span>
+              <strong id="admin-stat-users" class="admin-stat-value">—</strong>
+            </div>
+            <div class="admin-stat-card">
+              <span class="admin-stat-label" data-i18n="admin.stat_subs">Active Pro Subscriptions</span>
+              <strong id="admin-stat-subs" class="admin-stat-value">—</strong>
+            </div>
+            <div class="admin-stat-card">
+              <span class="admin-stat-label" data-i18n="admin.stat_msgs">Messages Today</span>
+              <strong id="admin-stat-msgs" class="admin-stat-value">—</strong>
+            </div>
+          </div>
+
+          <form id="admin-limits-form" class="admin-limits-bar admin-limits-matrix">
+            <div class="admin-limits-header">
+              <span class="admin-limits-title" data-i18n="admin.limits_title">Daily model limits by plan (-1 = unlimited):</span>
+              <button class="account-btn" type="submit" data-i18n="admin.limits_apply">Apply Limits</button>
+            </div>
+            <div class="admin-model-limits-grid">
+              <div class="admin-model-limits-row">
+                <span class="admin-model-limits-tier">Free</span>
+                <label class="admin-inline-field">
+                  <span>1.5 Flash-Lite</span>
+                  <input id="admin-limit-free-lite" class="text-input admin-num-input" type="number" min="-1" max="100000" required />
+                </label>
+                <label class="admin-inline-field">
+                  <span>1.5 Flash</span>
+                  <input id="admin-limit-free-flash" class="text-input admin-num-input" type="number" min="-1" max="100000" required />
+                </label>
+                <label class="admin-inline-field">
+                  <span>1.0 Pro</span>
+                  <input id="admin-limit-free-pro" class="text-input admin-num-input" type="number" min="-1" max="100000" required />
+                </label>
+              </div>
+              <div class="admin-model-limits-row">
+                <span class="admin-model-limits-tier">Pro</span>
+                <label class="admin-inline-field">
+                  <span>1.5 Flash-Lite</span>
+                  <input id="admin-limit-pro-lite" class="text-input admin-num-input" type="number" min="-1" max="100000" required />
+                </label>
+                <label class="admin-inline-field">
+                  <span>1.5 Flash</span>
+                  <input id="admin-limit-pro-flash" class="text-input admin-num-input" type="number" min="-1" max="100000" required />
+                </label>
+                <label class="admin-inline-field">
+                  <span>1.0 Pro</span>
+                  <input id="admin-limit-pro-pro" class="text-input admin-num-input" type="number" min="-1" max="100000" required />
+                </label>
+              </div>
+              <div class="admin-limits-subheading" data-i18n="admin.limits_secondary_title">
+                Secondary models (-1 = unlimited)
+              </div>
+              <div class="admin-model-limits-row admin-model-limits-row-secondary">
+                <span class="admin-model-limits-tier">Free</span>
+                <label class="admin-inline-field">
+                  <span>Ilkor 1.0 Flash-Lite</span>
+                  <span class="model-size-badge model-secondary-badge badge-tone-flash-lite-legacy">v1.0</span>
+                  <input id="admin-limit-free-lite-10" class="text-input admin-num-input" type="number" min="-1" max="100000" required />
+                </label>
+                <label class="admin-inline-field">
+                  <span>Ilkor Vision</span>
+                  <span class="model-size-badge model-secondary-badge badge-tone-vision">Vision</span>
+                  <input id="admin-limit-free-vision" class="text-input admin-num-input" type="number" min="-1" max="100000" required />
+                </label>
+              </div>
+              <div class="admin-model-limits-row admin-model-limits-row-secondary">
+                <span class="admin-model-limits-tier">Pro</span>
+                <label class="admin-inline-field">
+                  <span>Ilkor 1.0 Flash-Lite</span>
+                  <span class="model-size-badge model-secondary-badge badge-tone-flash-lite-legacy">v1.0</span>
+                  <input id="admin-limit-pro-lite-10" class="text-input admin-num-input" type="number" min="-1" max="100000" required />
+                </label>
+                <label class="admin-inline-field">
+                  <span>Ilkor Vision</span>
+                  <span class="model-size-badge model-secondary-badge badge-tone-vision">Vision</span>
+                  <input id="admin-limit-pro-vision" class="text-input admin-num-input" type="number" min="-1" max="100000" required />
+                </label>
+              </div>
+            </div>
+          </form>
+
+          <!-- Admin section switcher -->
+          <div class="admin-subtabs" role="tablist">
+            <button class="admin-subtab-btn active" type="button" data-admin-subtab="users" data-i18n="admin.subtab_users">
+              Users
+            </button>
+            <button class="admin-subtab-btn" type="button" data-admin-subtab="promos" data-i18n="admin.subtab_promos">
+              Promo Codes
+            </button>
+          </div>
+
+          <!-- Subtab: Users -->
+          <div id="admin-subtab-users" class="admin-subtab-pane">
+            <div class="admin-filters-bar">
+              <input
+                id="admin-user-search"
+                class="text-input admin-search-input"
+                type="search"
+                placeholder="Search by username or email..."
+                aria-label="Search users"
+                data-i18n-placeholder="admin.search_placeholder"
+                data-i18n-aria-label="admin.search_aria"
+              />
+              <select
+                id="admin-filter-plan"
+                class="admin-role-select"
+                aria-label="Filter by plan"
+                data-i18n-aria-label="admin.filter_plan_aria"
+              >
+                <option value="all" data-i18n="admin.filter_all_plans">All plans</option>
+                <option value="pro" data-i18n="admin.filter_pro">Pro plan</option>
+                <option value="free" data-i18n="admin.filter_free">Free plan</option>
+              </select>
+              <select
+                id="admin-filter-status"
+                class="admin-role-select"
+                aria-label="Filter by status"
+                data-i18n-aria-label="admin.filter_status_aria"
+              >
+                <option value="all" data-i18n="admin.filter_all_statuses">All statuses</option>
+                <option value="active_pro" data-i18n="admin.filter_active_pro">Active subscription</option>
+                <option value="blocked" data-i18n="admin.filter_blocked">Blocked</option>
+              </select>
+            </div>
+            <div id="admin-users-list" class="admin-users-list"></div>
+          </div>
+
+          <!-- Subtab: Promo Codes -->
+          <div id="admin-subtab-promos" class="admin-subtab-pane hidden">
+            <form id="admin-promo-form" class="admin-promo-form">
+              <div class="admin-promo-grid">
+                <label class="field-label">
+                  <span data-i18n="admin.promo_code_label">Code (blank = auto-generate)</span>
+                  <div class="promo-input-row">
+                    <input
+                      id="admin-promo-code"
+                      class="text-input"
+                      type="text"
+                      maxlength="40"
+                      placeholder="ILKOR-PRO-30"
+                    />
+                    <button
+                      id="admin-promo-gen-btn"
+                      class="account-btn"
+                      type="button"
+                      title="Generate random code"
+                      data-i18n="admin.promo_generate"
+                      data-i18n-title="admin.promo_generate_title"
+                    >
+                      Generate
+                    </button>
+                  </div>
+                </label>
+
+                <label class="field-label">
+                  <span data-i18n="admin.promo_plan_label">Plan</span>
+                  <select id="admin-promo-plan" class="text-input">
+                    <option value="pro" selected>Ilkor Pro</option>
+                    <option value="free">Free</option>
+                  </select>
+                </label>
+
+                <label class="field-label">
+                  <span data-i18n="admin.promo_days_label">Subscription days (blank = permanent)</span>
+                  <input id="admin-promo-days" class="text-input" type="number" min="1" max="3650" value="30" />
+                </label>
+
+                <label class="field-label">
+                  <span data-i18n="admin.promo_max_uses_label">Max redemptions</span>
+                  <input id="admin-promo-max-uses" class="text-input" type="number" min="1" max="100000" value="10" required />
+                </label>
+
+                <label class="field-label">
+                  <span data-i18n="admin.promo_expires_label">Code expiration (optional)</span>
+                  <input id="admin-promo-expires" class="text-input" type="datetime-local" />
+                </label>
+
+                <div class="admin-promo-submit-wrap">
+                  <button class="primary-btn compact-btn" type="submit" data-i18n="admin.promo_create_btn">Create Promo Code</button>
+                </div>
+              </div>
+            </form>
+            <div id="admin-promos-list" class="admin-promos-list"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin user management modal -->
+  <div id="admin-user-modal" class="modal-overlay admin-user-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="admin-modal-username">
+    <div class="modal-card admin-user-modal-card">
+      <div class="modal-header">
+        <div class="admin-modal-title-wrap">
+          <h2 id="admin-modal-username" class="modal-title" data-i18n="admin.user_modal_title">User</h2>
+          <div id="admin-modal-badges" class="admin-modal-badges"></div>
+        </div>
+        <button
+          id="admin-user-modal-close"
+          class="icon-btn"
+          type="button"
+          aria-label="Close user details"
+          data-i18n-aria-label="admin.user_modal_close_aria"
+        >
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body admin-user-modal-body">
+        <div class="admin-user-stats-grid">
+          <div class="admin-stat-card">
+            <span class="admin-stat-label" data-i18n="admin.detail_created">Registered</span>
+            <strong id="admin-detail-created" class="admin-stat-value-sm">—</strong>
+          </div>
+          <div class="admin-stat-card">
+            <span class="admin-stat-label" data-i18n="admin.detail_active">Last active</span>
+            <strong id="admin-detail-active" class="admin-stat-value-sm">—</strong>
+          </div>
+          <div class="admin-stat-card">
+            <span class="admin-stat-label" data-i18n="admin.detail_msgs">Messages (today / total)</span>
+            <strong id="admin-detail-msgs" class="admin-stat-value-sm">—</strong>
+          </div>
+          <div class="admin-stat-card">
+            <span class="admin-stat-label" data-i18n="admin.detail_chats">Chats</span>
+            <strong id="admin-detail-chats" class="admin-stat-value-sm">—</strong>
+          </div>
+          <div class="admin-stat-card">
+            <span class="admin-stat-label" data-i18n="admin.detail_sub">Subscription</span>
+            <strong id="admin-detail-sub" class="admin-stat-value-sm">—</strong>
+          </div>
+          <div class="admin-stat-card">
+            <span class="admin-stat-label" data-i18n="admin.detail_device">Device</span>
+            <strong id="admin-detail-device" class="admin-stat-value-sm">—</strong>
+          </div>
+        </div>
+
+        <div class="admin-form-section">
+          <h3 data-i18n="admin.model_usage_heading">Today's usage by model</h3>
+          <div id="admin-detail-model-usage" class="admin-model-usage-grid"></div>
+        </div>
+
+        <div class="admin-form-section">
+          <h3 data-i18n="admin.sub_section_heading">Subscription & Expiration</h3>
+          <div class="admin-quick-btn-row">
+            <button class="account-btn" type="button" data-quick-sub="plus7" data-i18n="admin.quick_plus7">+7 days</button>
+            <button class="account-btn" type="button" data-quick-sub="plus30" data-i18n="admin.quick_plus30">+30 days</button>
+            <button class="account-btn" type="button" data-quick-sub="plus365" data-i18n="admin.quick_plus365">+1 year</button>
+            <button class="account-btn" type="button" data-quick-sub="permanent" data-i18n="admin.quick_permanent">Permanent (no expiry)</button>
+            <button class="danger-outline-btn" type="button" data-quick-sub="free" data-i18n="admin.quick_free">Reset to Free</button>
+          </div>
+          <div class="admin-fields-grid">
+            <label class="field-label">
+              <span data-i18n="admin.promo_plan_label">Plan</span>
+              <select id="admin-edit-plan" class="text-input">
+                <option value="free" data-i18n="admin.plan_free_opt">Free (base)</option>
+                <option value="pro">Ilkor Pro</option>
+              </select>
+            </label>
+            <label class="field-label">
+              <span data-i18n="admin.expires_exact_label">Exact expiration date (blank = permanent for Pro)</span>
+              <input id="admin-edit-expires" class="text-input" type="datetime-local" />
+            </label>
+          </div>
+        </div>
+
+        <div class="admin-form-section">
+          <h3 data-i18n="admin.role_section_heading">Role, Profile & Limits</h3>
+          <div class="admin-fields-grid">
+            <label class="field-label">
+              <span data-i18n="admin.role_label">Role</span>
+              <select id="admin-edit-role" class="text-input">
+                <option value="user" data-i18n="admin.role_user_opt">User (user)</option>
+                <option value="admin" data-i18n="admin.role_admin_opt">Administrator (admin)</option>
+              </select>
+            </label>
+            <label class="field-label">
+              <span data-i18n="admin.email_label">Email (optional)</span>
+              <input id="admin-edit-email" class="text-input" type="email" maxlength="120" placeholder="user@example.com" />
+            </label>
+            <div class="field-label admin-custom-limits-wrap">
+              <span data-i18n="admin.custom_limits_label">Custom model limits (blank = plan default, -1 = unlimited)</span>
+              <div class="admin-custom-limits-grid">
+                <label class="admin-inline-field">
+                  <span>1.5 Lite</span>
+                  <input
+                    id="admin-edit-custom-lite"
+                    class="text-input admin-num-input"
+                    type="number"
+                    min="-1"
+                    max="100000"
+                    placeholder="Plan"
+                    data-i18n-placeholder="admin.custom_limit_placeholder"
+                  />
+                </label>
+                <label class="admin-inline-field">
+                  <span>1.5 Flash</span>
+                  <input
+                    id="admin-edit-custom-flash"
+                    class="text-input admin-num-input"
+                    type="number"
+                    min="-1"
+                    max="100000"
+                    placeholder="Plan"
+                    data-i18n-placeholder="admin.custom_limit_placeholder"
+                  />
+                </label>
+                <label class="admin-inline-field">
+                  <span>1.0 Pro</span>
+                  <input
+                    id="admin-edit-custom-pro"
+                    class="text-input admin-num-input"
+                    type="number"
+                    min="-1"
+                    max="100000"
+                    placeholder="Plan"
+                    data-i18n-placeholder="admin.custom_limit_placeholder"
+                  />
+                </label>
+                <label class="admin-inline-field">
+                  <span>1.0 Lite</span>
+                  <span class="model-size-badge model-secondary-badge badge-tone-flash-lite-legacy">v1.0</span>
+                  <input
+                    id="admin-edit-custom-lite-10"
+                    class="text-input admin-num-input"
+                    type="number"
+                    min="-1"
+                    max="100000"
+                    placeholder="Plan"
+                    data-i18n-placeholder="admin.custom_limit_placeholder"
+                  />
+                </label>
+                <label class="admin-inline-field">
+                  <span>Vision</span>
+                  <span class="model-size-badge model-secondary-badge badge-tone-vision">Vision</span>
+                  <input
+                    id="admin-edit-custom-vision"
+                    class="text-input admin-num-input"
+                    type="number"
+                    min="-1"
+                    max="100000"
+                    placeholder="Plan"
+                    data-i18n-placeholder="admin.custom_limit_placeholder"
+                  />
+                </label>
+              </div>
+            </div>
+            <div class="admin-quota-reset-wrap">
+              <button id="admin-reset-quota-btn" class="account-btn" type="button" data-i18n="admin.reset_daily_btn">
+                Reset daily counters
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="admin-form-section">
+          <h3 data-i18n="admin.permissions_heading">Feature Permissions</h3>
+          <div class="admin-toggles-grid">
+            <label class="toggle-row">
+              <input id="admin-edit-allow-pro" type="checkbox" />
+              <span data-i18n="admin.perm_pro">Access to Ilkor AI 1.0 Pro (and Think mode)</span>
+            </label>
+            <label class="toggle-row">
+              <input id="admin-edit-allow-web" type="checkbox" />
+              <span data-i18n="admin.perm_web">Access to Web Search (RAG / targeted search)</span>
+            </label>
+            <label class="toggle-row">
+              <input id="admin-edit-allow-files" type="checkbox" />
+              <span data-i18n="admin.perm_files">File upload & analysis</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="admin-modal-footer">
+          <button id="admin-toggle-block-btn" class="danger-outline-btn" type="button" data-i18n="admin.block_account">
+            Block Account
+          </button>
+          <button id="admin-save-user-btn" class="primary-btn compact-btn" type="button" data-i18n="admin.save_changes">
+            Save Changes
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Folder create/edit modal -->
+  <div
+    id="folder-modal"
+    class="modal-overlay hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="folder-modal-title"
+  >
+    <div class="modal-card folder-modal-card">
+      <div class="modal-header">
+        <h2 id="folder-modal-title" class="modal-title" data-i18n="folder.modal_create_title">New Project Folder</h2>
+        <button
+          id="close-folder-modal-btn"
+          class="icon-btn"
+          type="button"
+          title="Close"
+          aria-label="Close"
+          data-i18n-title="modal.close"
+          data-i18n-aria-label="modal.close"
+        >
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <form id="folder-modal-form" class="folder-modal-form">
+          <label class="field-label">
+            <span data-i18n="folder.name_label">Folder name</span>
+            <input
+              id="folder-name-input"
+              class="text-input"
+              type="text"
+              maxlength="60"
+              required
+              placeholder="e.g. Backend Architecture"
+              data-i18n-placeholder="folder.name_placeholder"
+            />
+          </label>
+
+          <div class="folder-field-group">
+            <span class="folder-field-title" data-i18n="folder.color_label">Color marker</span>
+            <div id="folder-color-picker" class="folder-color-picker" role="radiogroup" aria-label="Color marker" data-i18n-aria-label="folder.color_label">
+              <button class="folder-color-swatch active" type="button" data-folder-color="indigo" aria-pressed="true" aria-label="Indigo"></button>
+              <button class="folder-color-swatch" type="button" data-folder-color="sky" aria-pressed="false" aria-label="Sky"></button>
+              <button class="folder-color-swatch" type="button" data-folder-color="emerald" aria-pressed="false" aria-label="Emerald"></button>
+              <button class="folder-color-swatch" type="button" data-folder-color="amber" aria-pressed="false" aria-label="Amber"></button>
+              <button class="folder-color-swatch" type="button" data-folder-color="rose" aria-pressed="false" aria-label="Rose"></button>
+              <button class="folder-color-swatch" type="button" data-folder-color="violet" aria-pressed="false" aria-label="Violet"></button>
+              <button class="folder-color-swatch" type="button" data-folder-color="slate" aria-pressed="false" aria-label="Slate"></button>
+            </div>
+          </div>
+
+          <label class="field-label">
+            <span data-i18n="folder.prompt_label">Folder system instructions</span>
+            <textarea
+              id="folder-prompt-input"
+              class="text-input folder-prompt-textarea"
+              rows="5"
+              maxlength="4000"
+              placeholder="Optional instructions automatically added to all chats inside this folder..."
+              data-i18n-placeholder="folder.prompt_placeholder"
+            ></textarea>
+            <span class="folder-prompt-hint" data-i18n="folder.prompt_hint">
+              Applied to every assistant response in dialogs belonging to this folder.
+            </span>
+          </label>
+
+          <div class="folder-modal-footer">
+            <button id="folder-delete-btn" class="danger-outline-btn hidden" type="button" data-i18n="folder.delete_btn">
+              Delete folder
+            </button>
+            <div class="folder-modal-actions">
+              <button id="folder-cancel-btn" class="account-btn" type="button" data-i18n="folder.cancel_btn">
+                Cancel
+              </button>
+              <button id="folder-save-btn" class="primary-btn compact-btn" type="submit" data-i18n="folder.save_btn">
+                Save
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div id="chat-context-menu" class="chat-context-menu hidden" role="menu" aria-hidden="true"></div>
+
+  <div id="toast-container" class="toast-container" aria-live="status"></div>
+
+  <!-- Markdown, DOMPurify, and syntax highlight libraries -->
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.10.0/build/highlight.min.js"></script>
+  <script src="/static/js/i18n.js?v=1.0"></script>
+  <script src="/static/js/app.js?v=2.2"></script>
+</body>
+</html>

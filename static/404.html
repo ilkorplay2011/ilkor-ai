@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="cream">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title data-i18n="not_found.page_title">404 - Page Not Found | Ilkor AI</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Apply persisted theme and language synchronously before body render to prevent FOUC -->
+  <script>
+    (function () {
+      try {
+        var validThemes = { cream: 1, light: 1, dark: 1, midnight: 1, emerald: 1, nordic: 1, amethyst: 1 };
+        var savedTheme =
+          localStorage.getItem("ilkor_theme") ||
+          localStorage.getItem("ilkor_ai_theme_v1") ||
+          "cream";
+        if (!validThemes[savedTheme]) savedTheme = "cream";
+        document.documentElement.setAttribute("data-theme", savedTheme);
+
+        var savedLang = localStorage.getItem("ilkor_lang");
+        document.documentElement.lang =
+          savedLang === "ru" || savedLang === "ka" ? savedLang : "en";
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "cream");
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/css/style.css?v=2.3" />
+</head>
+<body class="not-found-page">
+  <main class="not-found-shell">
+    <section class="not-found-card" aria-labelledby="not-found-title">
+      <div class="not-found-top">
+        <a href="/" class="not-found-brand">
+          <span class="brand-logo" aria-hidden="true">I</span>
+          <span class="brand-title">Ilkor AI</span>
+        </a>
+        <span class="not-found-pill" data-i18n="not_found.badge">Route not found</span>
+      </div>
+
+      <div class="not-found-code" aria-hidden="true">404</div>
+
+      <h1 id="not-found-title" class="not-found-heading" data-i18n="not_found.heading">
+        Page not found
+      </h1>
+
+      <p class="not-found-description" data-i18n="not_found.description">
+        The link may be outdated or the address contains a typo. Choose where to go next.
+      </p>
+
+      <div class="not-found-actions">
+        <a href="/" class="not-found-primary-btn">
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+          </svg>
+          <span data-i18n="not_found.back_to_chat">Back to Chat</span>
+        </a>
+
+        <div class="not-found-secondary-links">
+          <a href="/slides" class="not-found-link-btn">
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="4" width="20" height="14" rx="2"></rect>
+              <path d="M8 21h8M12 18v3"></path>
+            </svg>
+            <span data-i18n="not_found.go_slides">Presentations</span>
+          </a>
+
+          <a href="/charts" class="not-found-link-btn">
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 3v18h18"></path>
+              <path d="M7 15v-4M12 15V7M17 15v-6"></path>
+            </svg>
+            <span data-i18n="not_found.go_charts">Charts</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/js/i18n.js?v=1.0"></script>
+  <script>
+    (function () {
+      if (typeof window.applyTranslations === "function") {
+        window.applyTranslations(document);
+      }
+    })();
+  </script>
+</body>
+</html>

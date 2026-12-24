@@ -1,0 +1,26 @@
+.git
+.gitignore
+.venv
+venv
+__pycache__
+*.py[cod]
+*$py.class
+.pytest_cache
+.DS_Store
+
+# Никогда не копировать локальную БД, секреты, бэкапы и датасет в образ
+.env
+.env.*
+!.env.example
+database.db
+database.db-wal
+database.db-shm
+*.db
+*.db-wal
+*.db-shm
+*.bak
+*.backup
+backups/
+generated_presentations/
+dataset/*.jsonl
+tests/

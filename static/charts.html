@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="cream">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title data-i18n="charts.page_title">Chart &amp; Table Studio - Ilkor AI</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Apply persisted theme and language synchronously before body render to prevent FOUC -->
+  <script>
+    (function () {
+      try {
+        var validThemes = { cream: 1, light: 1, dark: 1, midnight: 1, emerald: 1, nordic: 1, amethyst: 1 };
+        var savedTheme =
+          localStorage.getItem("ilkor_theme") ||
+          localStorage.getItem("ilkor_ai_theme_v1") ||
+          "cream";
+        if (!validThemes[savedTheme]) savedTheme = "cream";
+        document.documentElement.setAttribute("data-theme", savedTheme);
+
+        var savedLang = localStorage.getItem("ilkor_lang");
+        document.documentElement.lang =
+          savedLang === "ru" || savedLang === "ka" ? savedLang : "en";
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "cream");
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/css/style.css?v=2.3" />
+  <link rel="stylesheet" href="/static/css/charts.css?v=1.0" />
+</head>
+<body class="charts-page">
+  <div class="charts-shell">
+    <header class="charts-header">
+      <div class="charts-header-left">
+        <a
+          id="charts-back-link"
+          class="charts-back-btn"
+          href="/"
+          title="Return to AI chat (/)"
+          data-i18n-title="charts.back_to_chat_title"
+        >
+          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m15 18-6-6 6-6"></path>
+          </svg>
+          <span data-i18n="charts.back_to_chat">Back to chat</span>
+        </a>
+        <div class="charts-brand-group">
+          <span class="brand-logo" aria-hidden="true">I</span>
+          <h1 class="charts-studio-title" data-i18n="charts.studio_title">Chart &amp; Table Studio</h1>
+        </div>
+      </div>
+
+      <div id="charts-custom-mode-bar" class="charts-header-right hidden">
+        <span class="charts-custom-pill" data-i18n="charts.custom_mode_badge">Custom code mode</span>
+        <button type="button" id="btn-reset-builder-header" class="charts-mini-btn" data-i18n="charts.reset_to_builder">Reset to builder</button>
+      </div>
+    </header>
+
+    <main class="charts-workspace">
+      <!-- Left Panel: Saved Projects, Templates, Spreadsheet Grid & Chart Settings -->
+      <section class="charts-builder-panel">
+        <div class="charts-card charts-projects-card">
+          <div class="charts-section-head">
+            <h2 class="charts-section-title" data-i18n="charts.projects_title">Projects</h2>
+            <div class="charts-projects-head-actions">
+              <span id="charts-save-status" class="charts-save-status"></span>
+              <button type="button" id="btn-new-chart-project" class="charts-mini-btn" data-i18n="charts.project_new">+ New</button>
+            </div>
+          </div>
+          <div id="charts-projects-list" class="charts-projects-list"></div>
+        </div>
+
+        <div class="charts-card">
+          <div class="charts-section-head">
+            <h2 class="charts-section-title" data-i18n="charts.templates_label">Templates</h2>
+          </div>
+          <div id="charts-templates-row" class="charts-templates-row">
+            <button type="button" class="charts-chip-btn active" data-template="sales" data-i18n="charts.tpl_sales">Sales dynamics</button>
+            <button type="button" class="charts-chip-btn" data-template="models" data-i18n="charts.tpl_models">Model comparison</button>
+            <button type="button" class="charts-chip-btn" data-template="shares" data-i18n="charts.tpl_shares">Share distribution</button>
+            <button type="button" class="charts-chip-btn" data-template="devices" data-i18n="charts.tpl_devices">Smartphones / GPUs</button>
+            <button type="button" class="charts-chip-btn" data-template="activity" data-i18n="charts.tpl_activity">Activity Heatmap</button>
+            <button type="button" class="charts-chip-btn" data-template="expenses" data-i18n="charts.tpl_expenses">Quarterly Expenses</button>
+            <button type="button" class="charts-chip-btn" data-template="traffic" data-i18n="charts.tpl_traffic">Platform Traffic Growth</button>
+          </div>
+        </div>
+
+        <div class="charts-card">
+          <div class="charts-section-head">
+            <h2 class="charts-section-title" data-i18n="charts.data_section">Data Table</h2>
+            <div class="charts-table-actions">
+              <button type="button" id="btn-add-row" class="charts-mini-btn" data-i18n="charts.add_row">+ Row</button>
+              <button type="button" id="btn-add-col" class="charts-mini-btn" data-i18n="charts.add_col">+ Column</button>
+              <button type="button" id="btn-transpose-table" class="charts-mini-btn" data-i18n="charts.transpose">Transpose</button>
+              <button type="button" id="btn-import-csv" class="charts-mini-btn" data-i18n="charts.import_csv">Import CSV</button>
+              <button type="button" id="btn-export-csv" class="charts-mini-btn" data-i18n="charts.export_csv">Export CSV</button>
+              <input
+                type="file"
+                id="charts-csv-file-input"
+                class="hidden"
+                accept=".csv,.tsv,text/csv,text/tab-separated-values"
+              />
+            </div>
+          </div>
+
+          <p class="charts-paste-hint" data-i18n="charts.paste_hint">Tip: paste TSV or CSV directly into table cells (Ctrl+V).</p>
+
+          <div class="charts-table-scroll">
+            <table id="charts-data-table" class="charts-data-table">
+              <thead id="charts-table-head"></thead>
+              <tbody id="charts-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="charts-card">
+          <div class="charts-section-head">
+            <h2 class="charts-section-title" data-i18n="charts.settings_section">Chart Settings</h2>
+          </div>
+
+          <div class="charts-field-group">
+            <span class="charts-field-label" data-i18n="charts.type_label">Chart Type</span>
+            <div id="charts-type-grid" class="charts-type-grid">
+              <button type="button" class="charts-type-btn active" data-chart-type="line" data-i18n="charts.type_line">Line</button>
+              <button type="button" class="charts-type-btn" data-chart-type="bar" data-i18n="charts.type_bar">Bar</button>
+              <button type="button" class="charts-type-btn" data-chart-type="barh" data-i18n="charts.type_barh">Horizontal</button>
+              <button type="button" class="charts-type-btn" data-chart-type="area" data-i18n="charts.type_area">Area</button>
+              <button type="button" class="charts-type-btn" data-chart-type="stacked_bar" data-i18n="charts.type_stacked_bar">Stacked Bar</button>
+              <button type="button" class="charts-type-btn" data-chart-type="pie" data-i18n="charts.type_pie">Pie</button>
+              <button type="button" class="charts-type-btn" data-chart-type="donut" data-i18n="charts.type_donut">Donut</button>
+              <button type="button" class="charts-type-btn" data-chart-type="scatter" data-i18n="charts.type_scatter">Scatter</button>
+              <button type="button" class="charts-type-btn" data-chart-type="hist" data-i18n="charts.type_hist">Histogram</button>
+              <button type="button" class="charts-type-btn" data-chart-type="radar" data-i18n="charts.type_radar">Radar</button>
+              <button type="button" class="charts-type-btn" data-chart-type="boxplot" data-i18n="charts.type_boxplot">Boxplot</button>
+              <button type="button" class="charts-type-btn" data-chart-type="heatmap" data-i18n="charts.type_heatmap">Heatmap</button>
+            </div>
+          </div>
+
+          <div class="charts-field-group">
+            <label class="charts-field-label" for="chart-title-input" data-i18n="charts.title_label">Chart Title</label>
+            <input
+              id="chart-title-input"
+              class="charts-text-input"
+              type="text"
+              placeholder="Enter chart title..."
+              data-i18n-placeholder="charts.title_placeholder"
+            />
+          </div>
+
+          <div class="charts-axes-row">
+            <div class="charts-field-group">
+              <label class="charts-field-label" for="chart-xlabel-input" data-i18n="charts.xlabel_label">X Axis Label</label>
+              <input
+                id="chart-xlabel-input"
+                class="charts-text-input"
+                type="text"
+                placeholder="X axis..."
+                data-i18n-placeholder="charts.xlabel_placeholder"
+              />
+            </div>
+            <div class="charts-field-group">
+              <label class="charts-field-label" for="chart-ylabel-input" data-i18n="charts.ylabel_label">Y Axis Label</label>
+              <input
+                id="chart-ylabel-input"
+                class="charts-text-input"
+                type="text"
+                placeholder="Y axis..."
+                data-i18n-placeholder="charts.ylabel_placeholder"
+              />
+            </div>
+          </div>
+
+          <div class="charts-field-group">
+            <span class="charts-field-label" data-i18n="charts.palette_label">Color Palette</span>
+            <div id="charts-palette-grid" class="charts-palette-grid">
+              <button type="button" class="charts-palette-btn charts-palette-indigo active" data-palette="indigo">
+                <span data-i18n="charts.palette_indigo">Indigo</span>
+                <span class="charts-palette-dots" aria-hidden="true">
+                  <span class="charts-palette-dot"></span><span class="charts-palette-dot"></span><span class="charts-palette-dot"></span>
+                </span>
+              </button>
+              <button type="button" class="charts-palette-btn charts-palette-emerald" data-palette="emerald">
+                <span data-i18n="charts.palette_emerald">Emerald</span>
+                <span class="charts-palette-dots" aria-hidden="true">
+                  <span class="charts-palette-dot"></span><span class="charts-palette-dot"></span><span class="charts-palette-dot"></span>
+                </span>
+              </button>
+              <button type="button" class="charts-palette-btn charts-palette-sunset" data-palette="sunset">
+                <span data-i18n="charts.palette_sunset">Sunset</span>
+                <span class="charts-palette-dots" aria-hidden="true">
+                  <span class="charts-palette-dot"></span><span class="charts-palette-dot"></span><span class="charts-palette-dot"></span>
+                </span>
+              </button>
+              <button type="button" class="charts-palette-btn charts-palette-mono" data-palette="mono">
+                <span data-i18n="charts.palette_mono">Graphite</span>
+                <span class="charts-palette-dots" aria-hidden="true">
+                  <span class="charts-palette-dot"></span><span class="charts-palette-dot"></span><span class="charts-palette-dot"></span>
+                </span>
+              </button>
+              <button type="button" class="charts-palette-btn charts-palette-ocean" data-palette="ocean">
+                <span data-i18n="charts.palette_ocean">Ocean</span>
+                <span class="charts-palette-dots" aria-hidden="true">
+                  <span class="charts-palette-dot"></span><span class="charts-palette-dot"></span><span class="charts-palette-dot"></span>
+                </span>
+              </button>
+              <button type="button" class="charts-palette-btn charts-palette-neon" data-palette="neon">
+                <span data-i18n="charts.palette_neon">Cyber Neon</span>
+                <span class="charts-palette-dots" aria-hidden="true">
+                  <span class="charts-palette-dot"></span><span class="charts-palette-dot"></span><span class="charts-palette-dot"></span>
+                </span>
+              </button>
+              <button type="button" class="charts-palette-btn charts-palette-pastel" data-palette="pastel">
+                <span data-i18n="charts.palette_pastel">Pastel</span>
+                <span class="charts-palette-dots" aria-hidden="true">
+                  <span class="charts-palette-dot"></span><span class="charts-palette-dot"></span><span class="charts-palette-dot"></span>
+                </span>
+              </button>
+              <button type="button" class="charts-palette-btn charts-palette-autumn" data-palette="autumn">
+                <span data-i18n="charts.palette_autumn">Terracotta</span>
+                <span class="charts-palette-dots" aria-hidden="true">
+                  <span class="charts-palette-dot"></span><span class="charts-palette-dot"></span><span class="charts-palette-dot"></span>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div class="charts-field-group">
+            <span class="charts-field-label" data-i18n="charts.series_colors_label">Series / Sector Colors</span>
+            <div id="charts-series-colors-list" class="charts-series-colors-list"></div>
+          </div>
+
+          <div class="charts-toggles-row">
+            <label class="charts-check-label">
+              <input id="chart-grid-check" type="checkbox" checked />
+              <span data-i18n="charts.opt_grid">Grid</span>
+            </label>
+            <label class="charts-check-label">
+              <input id="chart-legend-check" type="checkbox" checked />
+              <span data-i18n="charts.opt_legend">Legend</span>
+            </label>
+            <label class="charts-check-label">
+              <input id="chart-values-check" type="checkbox" />
+              <span data-i18n="charts.opt_values">Value labels</span>
+            </label>
+            <label class="charts-check-label">
+              <input id="chart-logx-check" type="checkbox" />
+              <span data-i18n="charts.opt_log_x">Log X</span>
+            </label>
+            <label class="charts-check-label">
+              <input id="chart-logy-check" type="checkbox" />
+              <span data-i18n="charts.opt_log_y">Log Y</span>
+            </label>
+            <label class="charts-check-label">
+              <input id="chart-trend-check" type="checkbox" />
+              <span data-i18n="charts.opt_trend">Trend line</span>
+            </label>
+          </div>
+
+          <div class="charts-field-group">
+            <span class="charts-field-label" data-i18n="charts.canvas_bg_label">Canvas Background</span>
+            <div class="charts-inline-color-row">
+              <div id="charts-canvas-bg-mode" class="charts-segmented charts-segmented-4">
+                <button type="button" class="charts-seg-btn active" data-canvas-bg="auto" data-i18n="charts.canvas_auto">Auto (theme)</button>
+                <button type="button" class="charts-seg-btn" data-canvas-bg="light" data-i18n="charts.canvas_light">Light</button>
+                <button type="button" class="charts-seg-btn" data-canvas-bg="dark" data-i18n="charts.canvas_dark">Dark</button>
+                <button type="button" class="charts-seg-btn" data-canvas-bg="custom" data-i18n="charts.canvas_custom">Custom</button>
+              </div>
+              <input
+                type="color"
+                id="chart-canvas-bg-color"
+                class="charts-color-input hidden"
+                value="#f8fafc"
+                aria-label="Canvas Background"
+                data-i18n-aria-label="charts.canvas_bg_label"
+              />
+            </div>
+          </div>
+
+          <div class="charts-axes-row">
+            <div class="charts-field-group">
+              <span class="charts-field-label" data-i18n="charts.grid_color_label">Grid &amp; Axes Color</span>
+              <div class="charts-inline-color-row">
+                <input
+                  type="color"
+                  id="chart-grid-color"
+                  class="charts-color-input"
+                  value="#cbd5e1"
+                  aria-label="Grid &amp; Axes Color"
+                  data-i18n-aria-label="charts.grid_color_label"
+                />
+                <button type="button" id="btn-reset-grid-color" class="charts-mini-btn" data-i18n="charts.grid_color_reset">Auto</button>
+              </div>
+            </div>
+            <div class="charts-field-group">
+              <label class="charts-field-label" for="chart-alpha-range" data-i18n="charts.alpha_label">Fill Opacity</label>
+              <div class="charts-range-row">
+                <input id="chart-alpha-range" class="charts-range-input" type="range" min="20" max="100" step="5" value="85" />
+                <span id="chart-alpha-value" class="charts-range-val">85%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="charts-field-group">
+            <span class="charts-field-label" data-i18n="charts.aspect_label">Canvas Aspect Ratio</span>
+            <div id="charts-aspect-ratio" class="charts-segmented charts-segmented-3">
+              <button type="button" class="charts-seg-btn active" data-aspect="16:9" data-i18n="charts.aspect_16_9">16:9</button>
+              <button type="button" class="charts-seg-btn" data-aspect="4:3" data-i18n="charts.aspect_4_3">4:3</button>
+              <button type="button" class="charts-seg-btn" data-aspect="1:1" data-i18n="charts.aspect_1_1">1:1</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Panel: Live Chart Preview, Python Editor & Mini AI Bar -->
+      <section class="charts-preview-panel">
+        <div class="charts-card">
+          <div class="charts-tabs-bar">
+            <div class="charts-tabs-group" role="tablist">
+              <button
+                type="button"
+                id="tab-btn-chart"
+                class="charts-tab-btn active"
+                role="tab"
+                aria-selected="true"
+                data-tab="chart"
+              >
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 3v18h18"></path>
+                  <path d="m19 9-5 5-4-4-3 3"></path>
+                </svg>
+                <span data-i18n="charts.tab_chart">Chart</span>
+              </button>
+              <button
+                type="button"
+                id="tab-btn-code"
+                class="charts-tab-btn"
+                role="tab"
+                aria-selected="false"
+                data-tab="code"
+              >
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="16 18 22 12 16 6"></polyline>
+                  <polyline points="8 6 2 12 8 18"></polyline>
+                </svg>
+                <span data-i18n="charts.tab_code">Python Code</span>
+              </button>
+            </div>
+
+            <span id="charts-render-status" class="charts-status-badge" data-i18n="charts.status_idle">Idle</span>
+          </div>
+
+          <!-- Tab 1: Chart Preview -->
+          <div id="tab-panel-chart">
+            <div class="charts-export-bar" style="margin-bottom: var(--space-3);">
+              <div class="charts-export-group">
+                <button type="button" id="btn-download-png" class="charts-primary-btn">
+                  <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="7 10 12 15 17 10"></polyline>
+                    <line x1="12" y1="15" x2="12" y2="3"></line>
+                  </svg>
+                  <span data-i18n="charts.download_png_hd">Download PNG (HD)</span>
+                </button>
+                <button type="button" id="btn-download-svg" class="charts-secondary-btn">
+                  <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="7 10 12 15 17 10"></polyline>
+                    <line x1="12" y1="15" x2="12" y2="3"></line>
+                  </svg>
+                  <span data-i18n="charts.download_svg">Download SVG</span>
+                </button>
+                <button type="button" id="btn-download-py" class="charts-secondary-btn">
+                  <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                  </svg>
+                  <span data-i18n="charts.download_py">Download .py</span>
+                </button>
+                <button
+                  type="button"
+                  id="btn-send-to-slides"
+                  class="charts-secondary-btn"
+                  title="Send this chart and table to Presentation Studio (/slides)"
+                  data-i18n-title="charts.send_to_slides_title"
+                >
+                  <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 3h20"></path>
+                    <path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"></path>
+                    <path d="m7 21 5-5 5 5"></path>
+                  </svg>
+                  <span data-i18n="charts.send_to_slides">To presentation</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="charts-preview-stage" class="charts-preview-stage">
+              <div id="charts-warmup" class="charts-warmup hidden">
+                <span class="charts-spinner" aria-hidden="true"></span>
+                <p id="charts-warmup-title" class="charts-warmup-title" data-i18n="charts.warmup_title">Initializing matplotlib runtime</p>
+                <p class="charts-warmup-sub" data-i18n="charts.warmup_subtitle">Downloading WebAssembly packages once per session...</p>
+              </div>
+              <p id="charts-empty-state" class="charts-empty-state" data-i18n="charts.empty_preview">Edit data or click Run Code to render a chart.</p>
+              <div id="charts-images-wrap" class="charts-images-wrap hidden"></div>
+            </div>
+
+            <div id="charts-console-box" class="charts-console-box hidden" style="margin-top: var(--space-3);">
+              <div class="charts-console-head" data-i18n="charts.console_title">Python Console</div>
+              <pre id="charts-console-output" class="charts-console-pre"></pre>
+            </div>
+          </div>
+
+          <!-- Tab 2: Python Code Editor -->
+          <div id="tab-panel-code" class="hidden">
+            <div class="charts-code-toolbar" style="margin-bottom: var(--space-2);">
+              <div class="charts-export-group">
+                <button type="button" id="btn-run-code" class="charts-primary-btn">
+                  <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="6 3 20 12 6 21 6 3"></polygon>
+                  </svg>
+                  <span data-i18n="charts.run_code">Run Code</span>
+                </button>
+                <button type="button" id="btn-sync-from-table" class="charts-secondary-btn" data-i18n="charts.reset_to_builder">Reset to builder</button>
+              </div>
+              <span class="charts-shortcut-hint" data-i18n="charts.run_shortcut_hint">Ctrl+Enter to run</span>
+            </div>
+            <textarea
+              id="charts-code-editor"
+              class="charts-code-editor"
+              spellcheck="false"
+              placeholder="Write matplotlib Python code here..."
+              data-i18n-placeholder="charts.code_placeholder"
+            ></textarea>
+          </div>
+        </div>
+
+        <!-- Mini AI Assistant -->
+        <div class="charts-card charts-ai-card">
+          <div class="charts-ai-head">
+            <div class="charts-ai-title-wrap">
+              <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3l1.9 5.8L20 10.7l-5.8 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9L12 3z"></path>
+              </svg>
+              <h2 class="charts-section-title" data-i18n="charts.ai_title">AI Chart Assistant</h2>
+            </div>
+          </div>
+
+          <form id="charts-ai-form" class="charts-ai-form">
+            <input
+              id="charts-ai-prompt"
+              class="charts-text-input charts-ai-input"
+              type="text"
+              placeholder="E.g.: Make bars gradient, add average line and annotate the peak"
+              data-i18n-placeholder="charts.ai_placeholder"
+              autocomplete="off"
+            />
+            <select
+              id="charts-ai-model"
+              class="hidden"
+              aria-hidden="true"
+              aria-label="AI model"
+              data-i18n-aria-label="charts.ai_model_label"
+            >
+              <option value="auto" data-i18n="slides.ai_model_auto_short">Auto</option>
+              <option value="ilkor-1.5-flash-lite" data-i18n="slides.ai_model_flash_lite_short">1.5 Flash-Lite</option>
+              <option value="ilkor-flash" selected data-i18n="charts.ai_model_flash">1.5 Flash</option>
+              <option value="ilkor-pro" data-i18n="charts.ai_model_pro">1.0 Pro</option>
+            </select>
+
+            <div class="studio-picker-wrap">
+              <button
+                type="button"
+                id="btn-charts-ai-model-trigger"
+                class="studio-model-trigger"
+                aria-haspopup="listbox"
+                aria-expanded="false"
+                aria-label="AI model"
+                data-i18n-aria-label="charts.ai_model_label"
+                data-i18n-title="charts.ai_model_label"
+              >
+                <svg class="ui-icon ui-icon-xs studio-model-trigger-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3l1.9 5.8L20 10.7l-5.8 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9L12 3z"></path>
+                </svg>
+                <span id="charts-ai-model-label" class="studio-model-trigger-label" data-i18n="charts.ai_model_flash">1.5 Flash</span>
+                <span id="charts-ai-model-tier" class="studio-model-tier-badge tier-fast" data-i18n="slides.ai_model_tier_fast">Fast</span>
+                <svg class="studio-picker-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </button>
+              <div id="charts-ai-model-popover" class="studio-model-popover hidden" role="listbox"></div>
+            </div>
+
+            <div class="charts-ai-toggles">
+              <button
+                type="button"
+                id="btn-charts-ai-web"
+                class="charts-ai-toggle-btn studio-tool-pill"
+                aria-pressed="false"
+                title="Search the internet for real figures and statistics"
+                data-i18n-title="charts.ai_web_title"
+              >
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="2" y1="12" x2="22" y2="12"></line>
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                </svg>
+                <span data-i18n="charts.ai_web_btn">Web Search</span>
+              </button>
+              <button
+                type="button"
+                id="btn-charts-ai-think"
+                class="charts-ai-toggle-btn studio-tool-pill"
+                aria-pressed="false"
+                title="Enable step-by-step reasoning for complex calculations"
+                data-i18n-title="charts.ai_think_title"
+              >
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path>
+                  <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"></path>
+                </svg>
+                <span data-i18n="charts.ai_think_btn">Think</span>
+              </button>
+              <div id="charts-thinking-depth-picker" class="studio-picker-wrap thinking-depth-picker">
+                <button
+                  type="button"
+                  id="btn-charts-thinking-depth"
+                  class="charts-ai-toggle-btn studio-tool-pill studio-depth-pill thinking-depth-btn"
+                  aria-haspopup="listbox"
+                  aria-expanded="false"
+                  aria-pressed="false"
+                  aria-controls="charts-thinking-depth-popover"
+                  title="Analysis depth: Auto"
+                  data-i18n-title="thinking_depth.btn_title_auto"
+                >
+                  <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 18h6"></path>
+                    <path d="M10 22h4"></path>
+                    <path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"></path>
+                  </svg>
+                  <span id="charts-thinking-depth-label" data-i18n="thinking_depth.label_auto">Thinking: Auto</span>
+                  <svg class="thinking-depth-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                  </svg>
+                </button>
+                <div
+                  id="charts-thinking-depth-popover"
+                  class="studio-depth-popover thinking-depth-popover hidden"
+                  role="listbox"
+                  aria-label="Analysis depth"
+                  data-i18n-aria-label="thinking_depth.popover_aria"
+                ></div>
+              </div>
+            </div>
+            <button type="submit" id="btn-ai-apply" class="charts-primary-btn" data-i18n="charts.ai_apply">Apply with AI</button>
+          </form>
+
+          <p id="charts-ai-status" class="charts-ai-status hidden"></p>
+          <details id="charts-ai-thinking-box" class="thinking-box studio-thinking-box hidden">
+            <summary class="thinking-summary">
+              <span class="thinking-summary-left">
+                <svg class="ui-icon ui-icon-xs thinking-sparkles-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3l1.9 5.8L20 10.7l-5.8 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9L12 3z"></path>
+                </svg>
+                <span class="thinking-title" data-i18n="think.heading">Reasoning / Thoughts</span>
+                <span class="thinking-depth-badge hidden"></span>
+                <span class="thinking-live-dot" aria-hidden="true"></span>
+              </span>
+              <svg class="ui-icon ui-icon-xs thinking-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </summary>
+            <div class="thinking-body-wrap">
+              <div class="thinking-content"></div>
+            </div>
+          </details>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Send to Presentation Choice Modal -->
+  <div id="charts-send-modal" class="charts-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="charts-send-modal-title">
+    <div class="charts-modal-card">
+      <div class="charts-modal-head">
+        <h3 id="charts-send-modal-title" data-i18n="charts.send_modal_title">Send to Presentation</h3>
+        <button id="btn-close-send-modal" type="button" class="charts-btn-ghost charts-btn-xs" aria-label="Close">×</button>
+      </div>
+      <div class="charts-modal-options">
+        <button id="btn-send-mode-chart" type="button" class="charts-send-option-btn">
+          <div class="charts-send-option-title" data-i18n="charts.send_as_chart">Editable PowerPoint chart</div>
+          <div class="charts-send-option-desc" data-i18n="charts.send_as_chart_desc">Creates a native PowerPoint chart and data table that can be edited in slides</div>
+        </button>
+        <button id="btn-send-mode-image" type="button" class="charts-send-option-btn">
+          <div class="charts-send-option-title" data-i18n="charts.send_as_image">Exact PNG chart image</div>
+          <div class="charts-send-option-desc" data-i18n="charts.send_as_image_desc">Embeds the exact matplotlib render as a slide image</div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="charts-toast" class="charts-toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/static/js/i18n.js?v=2.3"></script>
+  <script src="/static/js/charts.js?v=1.0"></script>
+</body>
+</html>

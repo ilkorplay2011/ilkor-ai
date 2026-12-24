@@ -1,0 +1,342 @@
+"""Извлечение текста из прикреплённых файлов (.py, .txt, .md, .json, .pdf, .docx, .zip)."""
+
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from pathlib import Path, PurePosixPath
+
+from config import (
+    ALLOWED_UPLOAD_EXTENSIONS,
+    DOCX_MIME_TYPE,
+    MAX_DOCX_EXTRACTED_CHARS,
+    MAX_DOCX_UNCOMPRESSED_BYTES,
+    MAX_EXTRACTED_CHARS_PER_FILE,
+    MAX_UPLOAD_SIZE_BYTES,
+    MAX_ZIP_FILES,
+    MAX_ZIP_UNCOMPRESSED_BYTES,
+)
+
+_OLE2_HEADER = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+
+_ZIP_TEXT_EXTENSIONS = {
+    ".py",
+    ".txt",
+    ".md",
+    ".json",
+    ".js",
+    ".ts",
+    ".tsx",
+    ".jsx",
+    ".html",
+    ".css",
+    ".sql",
+    ".yml",
+    ".yaml",
+    ".toml",
+    ".ini",
+    ".cfg",
+    ".csv",
+    ".xml",
+    ".sh",
+}
+_ZIP_SKIP_DIRS = {"__macosx", ".git", "node_modules", ".venv", "__pycache__"}
+
+
+class FileParseError(Exception):
+    """Ошибка валидации или разбора загруженного файла."""
+
+    def __init__(self, message: str, status_code: int = 400) -> None:
+        self.status_code = status_code
+        super().__init__(message)
+
+
+def decode_text_bytes(raw: bytes) -> str:
+    """Декодирует байты текста с перебором распространённых кодировок."""
+    for encoding in ("utf-8-sig", "utf-8", "cp1251"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("latin-1", errors="replace")
+
+
+def _extract_json_text(raw: bytes) -> str:
+    decoded = decode_text_bytes(raw)
+    try:
+        parsed = json.loads(decoded)
+        return json.dumps(parsed, ensure_ascii=False, indent=2)
+    except ValueError:
+        return decoded
+
+
+def _extract_pdf_text(raw: bytes) -> str:
+    from pypdf import PdfReader
+
+    try:
+        reader = PdfReader(io.BytesIO(raw))
+    except Exception as exc:
+        raise FileParseError(f"Не удалось прочитать PDF-файл: {exc}", status_code=400) from exc
+
+    pages: list[str] = []
+    for idx, page in enumerate(reader.pages, start=1):
+        text = (page.extract_text() or "").strip()
+        if text:
+            pages.append(f"[Страница {idx}]\n{text}")
+    return "\n\n".join(pages)
+
+
+def _read_zip_member_bounded(
+    zf: zipfile.ZipFile,
+    info: zipfile.ZipInfo,
+    max_bytes: int,
+) -> bytes | None:
+    """Потоково читает элемент ZIP-архива с жёстким лимитом байт (защита от ZIP-бомб с поддельным header file_size)."""
+    if max_bytes <= 0:
+        return None
+    chunks: list[bytes] = []
+    read_total = 0
+    with zf.open(info, "r") as handle:
+        while True:
+            to_read = min(65536, max_bytes - read_total + 1)
+            chunk = handle.read(to_read)
+            if not chunk:
+                break
+            read_total += len(chunk)
+            if read_total > max_bytes:
+                return None
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _validate_docx_container_safety(raw: bytes) -> None:
+    """Проверяет ZIP-контейнер .docx на отсутствие архивной бомбы перед парсингом XML."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            total_bytes = 0
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                remaining = MAX_DOCX_UNCOMPRESSED_BYTES - total_bytes
+                if remaining <= 0 or info.file_size > MAX_DOCX_UNCOMPRESSED_BYTES:
+                    raise FileParseError(
+                        "DOCX-файл превышает допустимый объём распакованных данных.",
+                        status_code=413,
+                    )
+                with zf.open(info, "r") as handle:
+                    while True:
+                        chunk = handle.read(65536)
+                        if not chunk:
+                            break
+                        total_bytes += len(chunk)
+                        if total_bytes > MAX_DOCX_UNCOMPRESSED_BYTES:
+                            raise FileParseError(
+                                "DOCX-файл превышает допустимый объём распакованных данных.",
+                                status_code=413,
+                            )
+    except FileParseError:
+        raise
+    except zipfile.BadZipFile as exc:
+        raise FileParseError(
+            "Не удалось прочитать DOCX-файл: файл повреждён или имеет некорректный формат.",
+            status_code=400,
+        ) from exc
+
+
+def _extract_docx_text(raw: bytes) -> str:
+    """Извлекает непустые абзацы и таблицы (в компактном Markdown) из .docx."""
+    if not raw:
+        raise FileParseError("DOCX-файл пуст.", status_code=400)
+    if raw.startswith(_OLE2_HEADER):
+        raise FileParseError(
+            "DOCX-файл защищён паролем или зашифрован и не может быть прочитан.",
+            status_code=400,
+        )
+    if not zipfile.is_zipfile(io.BytesIO(raw)):
+        raise FileParseError(
+            "Не удалось прочитать DOCX-файл: файл повреждён или имеет некорректный формат.",
+            status_code=400,
+        )
+    _validate_docx_container_safety(raw)
+
+    from docx import Document
+
+    try:
+        doc = Document(io.BytesIO(raw))
+    except Exception as exc:
+        raise FileParseError(
+            f"Не удалось прочитать DOCX-файл: файл повреждён или защищён паролем ({exc}).",
+            status_code=400,
+        ) from exc
+
+    blocks: list[str] = []
+    for para in doc.paragraphs:
+        text = " ".join(para.text.replace("\r\n", "\n").replace("\r", "\n").split())
+        if text:
+            blocks.append(text)
+
+    for table in doc.tables:
+        table_lines: list[str] = []
+        for row in table.rows:
+            cells = [" ".join(cell.text.split()).replace("|", "\\|") for cell in row.cells]
+            if not any(cells):
+                continue
+            table_lines.append(f"| {' | '.join(cells)} |")
+            if len(table_lines) == 1:
+                table_lines.append(f"| {' | '.join(['---'] * len(cells))} |")
+        if table_lines:
+            blocks.append("\n".join(table_lines))
+
+    result = "\n\n".join(blocks).strip()
+    if not result:
+        raise FileParseError("DOCX-файл не содержит текста или таблиц.", status_code=400)
+    return result
+
+
+def _is_safe_zip_member(name: str) -> bool:
+    if not name or name.startswith(("/", "\\")):
+        return False
+    normalized = name.replace("\\", "/")
+    parts = PurePosixPath(normalized).parts
+    if any(part == ".." for part in parts):
+        return False
+    lowered_parts = {part.lower() for part in parts[:-1]}
+    if lowered_parts & _ZIP_SKIP_DIRS:
+        return False
+    return True
+
+
+def _extract_zip_text(archive_name: str, raw: bytes) -> tuple[str, list[str]]:
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw))
+    except zipfile.BadZipFile as exc:
+        raise FileParseError("Файл повреждён или не является корректным ZIP-архивом.", status_code=400) from exc
+
+    sections: list[str] = []
+    files_inside: list[str] = []
+    total_uncompressed = 0
+
+    with zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            if not _is_safe_zip_member(info.filename):
+                continue
+
+            inner_ext = Path(info.filename).suffix.lower()
+            if inner_ext not in _ZIP_TEXT_EXTENSIONS and inner_ext not in {".pdf", ".docx"}:
+                continue
+
+            if len(files_inside) >= MAX_ZIP_FILES:
+                break
+            remaining_budget = MAX_ZIP_UNCOMPRESSED_BYTES - total_uncompressed
+            if remaining_budget <= 0:
+                break
+            if info.file_size > MAX_ZIP_UNCOMPRESSED_BYTES:
+                continue
+
+            try:
+                member_bytes = _read_zip_member_bounded(zf, info, remaining_budget)
+            except Exception:
+                continue
+            if member_bytes is None:
+                if info.file_size <= remaining_budget:
+                    # Реальный поток превышает заявленный в заголовке размер (признак ZIP-бомбы)
+                    raise FileParseError(
+                        "ZIP-архив превышает допустимый объём распакованных данных.",
+                        status_code=413,
+                    )
+                break
+
+            total_uncompressed += len(member_bytes)
+            if inner_ext == ".json":
+                content = _extract_json_text(member_bytes)
+            elif inner_ext == ".pdf":
+                content = _extract_pdf_text(member_bytes)
+            elif inner_ext == ".docx":
+                content = _extract_docx_text(member_bytes)
+            else:
+                content = decode_text_bytes(member_bytes)
+
+            clean_content = content.replace("\x00", "").strip()
+            if not clean_content:
+                continue
+
+            files_inside.append(info.filename)
+            sections.append(f"--- [{archive_name} :: {info.filename}] ---\n{clean_content}")
+
+    if not sections:
+        raise FileParseError(
+            "В ZIP-архиве не найдено подходящих текстовых файлов, PDF или DOCX.",
+            status_code=400,
+        )
+
+    return "\n\n".join(sections), files_inside
+
+
+def extract_file_text(filename: str, raw_bytes: bytes) -> dict:
+    """Извлекает текстовый контекст из поддерживаемых форматов файлов."""
+    safe_name = Path(filename or "file.txt").name
+    ext = Path(safe_name).suffix.lower()
+
+    if ext not in ALLOWED_UPLOAD_EXTENSIONS:
+        allowed_str = ", ".join(sorted(ALLOWED_UPLOAD_EXTENSIONS))
+        raise FileParseError(
+            f"Неподдерживаемый формат файла «{ext or 'без расширения'}». Разрешены: {allowed_str}.",
+            status_code=400,
+        )
+
+    size_bytes = len(raw_bytes)
+    if size_bytes == 0:
+        raise FileParseError("Файл пуст.", status_code=400)
+    if size_bytes > MAX_UPLOAD_SIZE_BYTES:
+        max_mb = MAX_UPLOAD_SIZE_BYTES // (1024 * 1024)
+        raise FileParseError(
+            f"Файл «{safe_name}» слишком большой (лимит {max_mb} МБ).",
+            status_code=413,
+        )
+
+    files_inside: list[str] = []
+    if ext in {".py", ".txt", ".md"}:
+        extracted = decode_text_bytes(raw_bytes)
+    elif ext == ".json":
+        extracted = _extract_json_text(raw_bytes)
+    elif ext == ".pdf":
+        extracted = _extract_pdf_text(raw_bytes)
+    elif ext == ".docx":
+        extracted = _extract_docx_text(raw_bytes)
+    elif ext == ".zip":
+        extracted, files_inside = _extract_zip_text(safe_name, raw_bytes)
+    else:
+        raise FileParseError("Неподдерживаемый формат файла.", status_code=400)
+
+    cleaned = extracted.replace("\x00", "").strip()
+    if not cleaned:
+        raise FileParseError(
+            f"Не удалось извлечь текст из файла «{safe_name}».",
+            status_code=400,
+        )
+
+    char_limit = MAX_DOCX_EXTRACTED_CHARS if ext == ".docx" else MAX_EXTRACTED_CHARS_PER_FILE
+    truncated = False
+    if len(cleaned) > char_limit:
+        if ext == ".docx":
+            cleaned = (
+                cleaned[:char_limit].rstrip()
+                + f"\n\n[... документ усечён по лимиту контекста (показаны первые {MAX_DOCX_EXTRACTED_CHARS} символов) ...]"
+            )
+        else:
+            cleaned = cleaned[:char_limit] + "\n\n[... текст файла усечён по лимиту контекста ...]"
+        truncated = True
+
+    return {
+        "filename": safe_name,
+        "extension": ext,
+        "mime_type": DOCX_MIME_TYPE if ext == ".docx" else "",
+        "size_bytes": size_bytes,
+        "char_count": len(cleaned),
+        "truncated": truncated,
+        "files_inside": files_inside,
+        "extracted_text": cleaned,
+    }

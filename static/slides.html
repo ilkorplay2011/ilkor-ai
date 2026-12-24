@@ -1,0 +1,1091 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="cream">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title data-i18n="slides.page_title">Presentation Studio - Ilkor AI</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Montserrat:wght@400;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Apply persisted theme and language synchronously before body render to prevent FOUC -->
+  <script>
+    (function () {
+      try {
+        var validThemes = { cream: 1, light: 1, dark: 1, midnight: 1, emerald: 1, nordic: 1, amethyst: 1 };
+        var savedTheme =
+          localStorage.getItem("ilkor_theme") ||
+          localStorage.getItem("ilkor_ai_theme_v1") ||
+          "cream";
+        if (!validThemes[savedTheme]) savedTheme = "cream";
+        document.documentElement.setAttribute("data-theme", savedTheme);
+
+        var savedLang = localStorage.getItem("ilkor_lang");
+        document.documentElement.lang =
+          savedLang === "ru" || savedLang === "ka" ? savedLang : "en";
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "cream");
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/css/style.css?v=2.3" />
+  <link rel="stylesheet" href="/static/css/slides.css?v=1.0" />
+</head>
+<body class="slides-page">
+  <div class="slides-shell">
+    <!-- Unified Top Toolbar -->
+    <header class="slides-toolbar">
+      <div class="slides-toolbar-left">
+        <a
+          id="slides-back-link"
+          class="slides-toolbar-btn"
+          href="/"
+          title="Return to AI chat (/)"
+          data-i18n-title="slides.back_to_chat_title"
+        >
+          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m15 18-6-6 6-6"></path>
+          </svg>
+          <span data-i18n="slides.back_to_chat">Back to chat</span>
+        </a>
+
+        <div class="slides-brand-group">
+          <span class="brand-logo" aria-hidden="true">I</span>
+          <h1 class="slides-studio-title" data-i18n="slides.studio_title">Presentation Studio</h1>
+        </div>
+
+        <div class="slides-project-picker">
+          <button
+            type="button"
+            id="btn-projects-menu"
+            class="slides-toolbar-btn"
+            aria-expanded="false"
+            title="Switch or manage presentation projects"
+            data-i18n-title="slides.projects_menu_title"
+          >
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+            </svg>
+            <span data-i18n="slides.projects_title">Projects</span>
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"></path>
+            </svg>
+          </button>
+
+          <div id="slides-projects-popover" class="slides-projects-popover hidden">
+            <div class="slides-popover-head">
+              <span class="slides-inspector-title" data-i18n="slides.projects_title">Projects</span>
+              <button type="button" id="btn-new-slide-project" class="slides-mini-btn" data-i18n="slides.project_new">+ New</button>
+            </div>
+            <div id="slides-projects-list" class="slides-projects-list"></div>
+          </div>
+        </div>
+
+        <input
+          id="slides-deck-title"
+          class="slides-deck-title-input"
+          type="text"
+          placeholder="Presentation title..."
+          data-i18n-placeholder="slides.deck_title_placeholder"
+          aria-label="Presentation title"
+          data-i18n-aria-label="slides.deck_title_aria"
+        />
+        <span id="slides-save-status" class="slides-save-status"></span>
+
+        <div class="slides-undo-group">
+          <button
+            type="button"
+            id="btn-slides-undo"
+            class="slides-toolbar-btn slides-icon-only-btn"
+            disabled
+            title="Undo (Ctrl+Z)"
+            data-i18n-title="slides.undo_title"
+            aria-label="Undo"
+            data-i18n-aria-label="slides.undo"
+          >
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 7v6h6"></path>
+              <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path>
+            </svg>
+          </button>
+          <button
+            type="button"
+            id="btn-slides-redo"
+            class="slides-toolbar-btn slides-icon-only-btn"
+            disabled
+            title="Redo (Ctrl+Y)"
+            data-i18n-title="slides.redo_title"
+            aria-label="Redo"
+            data-i18n-aria-label="slides.redo"
+          >
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 7v6h-6"></path>
+              <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="slides-toolbar-right">
+        <button type="button" id="btn-open-ai-modal" class="slides-secondary-btn">
+          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l1.9 5.8L20 10.7l-5.8 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9L12 3z"></path>
+          </svg>
+          <span data-i18n="slides.ai_title">Create with AI</span>
+        </button>
+
+        <button
+          type="button"
+          id="btn-open-chart-import"
+          class="slides-secondary-btn"
+          title="Insert a native chart or table from saved Chart Studio projects"
+          data-i18n-title="slides.import_charts_title"
+        >
+          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 3v18h18"></path>
+            <path d="M18 17V9"></path>
+            <path d="M13 17V5"></path>
+            <path d="M8 17v-3"></path>
+          </svg>
+          <span data-i18n="slides.import_short">Import from Charts</span>
+        </button>
+
+        <button
+          type="button"
+          id="btn-slides-present"
+          class="slides-secondary-btn"
+          title="Start fullscreen slideshow (F5)"
+          data-i18n-title="slides.present_title"
+        >
+          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="6 3 20 12 6 21 6 3"></polygon>
+          </svg>
+          <span data-i18n="slides.present_btn">Slideshow</span>
+        </button>
+
+        <button
+          type="button"
+          id="btn-slides-presenter-view"
+          class="slides-secondary-btn"
+          title="Open Presenter View with timer, next slide, and speaker notes"
+          data-i18n-title="slides.presenter_title"
+        >
+          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+            <line x1="12" y1="3" x2="12" y2="17"></line>
+            <line x1="8" y1="21" x2="16" y2="21"></line>
+            <line x1="12" y1="17" x2="12" y2="21"></line>
+          </svg>
+          <span data-i18n="slides.presenter_btn">Presenter View</span>
+        </button>
+
+        <div class="slides-export-split">
+          <button type="button" id="btn-slides-export-pptx" class="slides-primary-btn">
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span data-i18n="slides.export_pptx">Download .pptx</span>
+          </button>
+          <button
+            type="button"
+            id="btn-slides-export-menu"
+            class="slides-primary-btn slides-export-caret-btn"
+            aria-expanded="false"
+            title="More export formats (PDF, PNG)"
+            data-i18n-title="slides.export_more_title"
+            aria-label="More export formats"
+            data-i18n-aria-label="slides.export_more_title"
+          >
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"></path>
+            </svg>
+          </button>
+          <div id="slides-export-menu" class="slides-export-menu hidden" role="menu">
+            <button type="button" id="btn-slides-menu-pptx" class="slides-menu-item" role="menuitem" data-i18n="slides.export_pptx">Download .pptx</button>
+            <button type="button" id="btn-slides-export-pdf" class="slides-menu-item" role="menuitem" data-i18n="slides.export_pdf">Download .pdf</button>
+            <button type="button" id="btn-slides-export-png" class="slides-menu-item" role="menuitem" data-i18n="slides.export_png">Save slide .png</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Full-Width 3-Column Mini-PowerPoint Workspace -->
+    <main class="slides-studio-grid">
+      <!-- Left Column (~220px): Visual 16:9 Slide Thumbnails Rail -->
+      <aside class="slides-rail">
+        <div class="slides-rail-head">
+          <span class="slides-inspector-title" data-i18n="slides.slides_list_title">Slides</span>
+          <span id="slides-preview-counter" class="slides-counter-badge">1 / 1</span>
+        </div>
+
+        <div id="slides-list" class="slides-rail-list"></div>
+
+        <div class="slides-rail-footer">
+          <div id="slides-add-layout-menu" class="slides-add-layout-menu hidden">
+            <div class="slides-add-layout-title" data-i18n="slides.choose_layout">Choose slide layout</div>
+            <div class="slides-add-layout-grid">
+              <button type="button" class="slides-layout-option-btn" data-add-layout="title" data-i18n="slides.type_title">Title</button>
+              <button type="button" class="slides-layout-option-btn" data-add-layout="section_header" data-i18n="slides.type_section_header">Section</button>
+              <button type="button" class="slides-layout-option-btn" data-add-layout="bullets" data-i18n="slides.type_bullets">Bullets</button>
+              <button type="button" class="slides-layout-option-btn" data-add-layout="two_columns" data-i18n="slides.type_two_columns">Two Columns</button>
+              <button type="button" class="slides-layout-option-btn" data-add-layout="kpi" data-i18n="slides.type_kpi">KPI Metrics</button>
+              <button type="button" class="slides-layout-option-btn" data-add-layout="timeline" data-i18n="slides.type_timeline">Timeline</button>
+              <button type="button" class="slides-layout-option-btn" data-add-layout="quote" data-i18n="slides.type_quote">Quote</button>
+              <button type="button" class="slides-layout-option-btn" data-add-layout="table" data-i18n="slides.type_table">Native Table</button>
+              <button type="button" class="slides-layout-option-btn" data-add-layout="chart" data-i18n="slides.type_chart">Native Chart</button>
+              <button type="button" class="slides-layout-option-btn" data-add-layout="blank" data-i18n="slides.type_blank">Blank</button>
+            </div>
+          </div>
+          <button
+            type="button"
+            id="btn-add-slide-menu"
+            class="slides-add-slide-full-btn"
+            aria-expanded="false"
+            data-i18n="slides.add_slide_btn"
+          >+ Add slide</button>
+        </div>
+      </aside>
+
+      <!-- Center Stage: Transfer Banner, Interactive 16:9 Canvas & Collapsible Speaker Notes -->
+      <section class="slides-stage">
+        <div id="slides-transfer-banner" class="slides-transfer-banner hidden">
+          <div class="slides-transfer-info">
+            <strong id="slides-transfer-title" class="slides-transfer-title"></strong>
+            <span id="slides-transfer-sub" class="slides-transfer-sub" data-i18n="slides.transfer_banner_sub">Insert as a native editable PowerPoint chart, a native table, or both:</span>
+          </div>
+          <div class="slides-transfer-actions">
+            <button type="button" id="btn-transfer-image" class="slides-primary-btn hidden" data-i18n="slides.transfer_add_image">Add Chart PNG</button>
+            <button type="button" id="btn-transfer-chart" class="slides-primary-btn" data-i18n="slides.transfer_add_chart">Add Native Chart</button>
+            <button type="button" id="btn-transfer-table" class="slides-secondary-btn" data-i18n="slides.transfer_add_table">Add Native Table</button>
+            <button type="button" id="btn-transfer-both" class="slides-secondary-btn" data-i18n="slides.transfer_add_both">Add Chart + Table</button>
+            <button type="button" id="btn-transfer-dismiss" class="slides-mini-btn" data-i18n="slides.transfer_dismiss">Dismiss</button>
+          </div>
+        </div>
+
+        <!-- PowerPoint Multi-Tab Ribbon -->
+        <div id="slides-canvas-toolbar" class="slides-canvas-toolbar slides-ribbon">
+          <div class="slides-ribbon-tabs" role="tablist">
+            <button type="button" id="tab-ribbon-home" class="slides-ribbon-tab active" data-ribbon-tab="home" role="tab" aria-selected="true" data-i18n="slides.ribbon_home">Home</button>
+            <button type="button" id="tab-ribbon-insert" class="slides-ribbon-tab" data-ribbon-tab="insert" role="tab" aria-selected="false" data-i18n="slides.ribbon_insert">Insert</button>
+            <button type="button" id="tab-ribbon-design" class="slides-ribbon-tab" data-ribbon-tab="design" role="tab" aria-selected="false" data-i18n="slides.ribbon_design">Design & Transitions</button>
+            <button type="button" id="tab-ribbon-arrange" class="slides-ribbon-tab" data-ribbon-tab="arrange" role="tab" aria-selected="false" data-i18n="slides.ribbon_arrange">Arrange & View</button>
+          </div>
+
+          <div class="slides-ribbon-panels">
+            <!-- Tab 1: Home -->
+            <div id="panel-ribbon-home" class="slides-ribbon-panel" data-ribbon-panel="home">
+              <div class="slides-ribbon-group">
+                <div class="slides-dropdown-wrap">
+                  <button type="button" id="btn-ribbon-new-slide" class="slides-ribbon-btn is-accent" aria-expanded="false" data-i18n="slides.ribbon_new_slide">+ New Slide</button>
+                  <div id="ribbon-new-slide-menu" class="slides-dropdown-menu hidden">
+                    <button type="button" class="slides-dropdown-item" data-ribbon-add-layout="title" data-i18n="slides.type_title">Title</button>
+                    <button type="button" class="slides-dropdown-item" data-ribbon-add-layout="section_header" data-i18n="slides.type_section_header">Section</button>
+                    <button type="button" class="slides-dropdown-item" data-ribbon-add-layout="bullets" data-i18n="slides.type_bullets">Bullets</button>
+                    <button type="button" class="slides-dropdown-item" data-ribbon-add-layout="two_columns" data-i18n="slides.type_two_columns">Two Columns</button>
+                    <button type="button" class="slides-dropdown-item" data-ribbon-add-layout="kpi" data-i18n="slides.type_kpi">KPI Metrics</button>
+                    <button type="button" class="slides-dropdown-item" data-ribbon-add-layout="timeline" data-i18n="slides.type_timeline">Timeline</button>
+                    <button type="button" class="slides-dropdown-item" data-ribbon-add-layout="quote" data-i18n="slides.type_quote">Quote</button>
+                    <button type="button" class="slides-dropdown-item" data-ribbon-add-layout="table" data-i18n="slides.type_table">Native Table</button>
+                    <button type="button" class="slides-dropdown-item" data-ribbon-add-layout="chart" data-i18n="slides.type_chart">Native Chart</button>
+                    <button type="button" class="slides-dropdown-item" data-ribbon-add-layout="blank" data-i18n="slides.type_blank">Blank</button>
+                  </div>
+                </div>
+                <button type="button" id="btn-ribbon-dup-slide" class="slides-fmt-btn" title="Duplicate slide" data-i18n-title="slides.duplicate_slide">++</button>
+                <button type="button" id="btn-ribbon-del-slide" class="slides-fmt-btn is-danger" title="Delete slide" data-i18n-title="slides.delete_slide">×</button>
+              </div>
+
+              <span class="slides-ribbon-sep" aria-hidden="true"></span>
+
+              <div id="slides-el-format-bar" class="slides-el-format-bar is-disabled-bar">
+                <select id="fmt-font-family" class="slides-ribbon-select" title="Font family" data-i18n-title="slides.fmt_font_family" aria-label="Font family" data-i18n-aria-label="slides.fmt_font_family">
+                  <option value="Inter">Inter</option>
+                  <option value="Georgia">Georgia</option>
+                  <option value="JetBrains Mono">JetBrains Mono</option>
+                  <option value="Montserrat">Montserrat</option>
+                </select>
+                <select id="fmt-font-size" class="slides-ribbon-select" title="Font size" data-i18n-title="slides.fmt_font_size" aria-label="Font size" data-i18n-aria-label="slides.fmt_font_size">
+                  <option value="10">10</option>
+                  <option value="12">12</option>
+                  <option value="14">14</option>
+                  <option value="16" selected>16</option>
+                  <option value="18">18</option>
+                  <option value="20">20</option>
+                  <option value="24">24</option>
+                  <option value="28">28</option>
+                  <option value="36">36</option>
+                  <option value="48">48</option>
+                  <option value="60">60</option>
+                  <option value="72">72</option>
+                </select>
+                <button type="button" id="fmt-bold" class="slides-fmt-btn" title="Bold" data-i18n-title="slides.fmt_bold"><strong>B</strong></button>
+                <button type="button" id="fmt-italic" class="slides-fmt-btn" title="Italic" data-i18n-title="slides.fmt_italic"><em>I</em></button>
+                <button type="button" id="fmt-underline" class="slides-fmt-btn" title="Underline" data-i18n-title="slides.fmt_underline"><u>U</u></button>
+                <button type="button" id="fmt-strike" class="slides-fmt-btn" title="Strikethrough" data-i18n-title="slides.fmt_strike"><s>S</s></button>
+                <button type="button" id="fmt-case-btn" class="slides-fmt-btn" title="Toggle letter case" data-i18n-title="slides.fmt_case">Aa</button>
+                <span class="slides-ribbon-sep" aria-hidden="true"></span>
+                <button type="button" class="slides-fmt-btn" data-fmt-align="left" title="Align left" data-i18n-title="slides.fmt_align_left">L</button>
+                <button type="button" class="slides-fmt-btn" data-fmt-align="center" title="Align center" data-i18n-title="slides.fmt_align_center">C</button>
+                <button type="button" class="slides-fmt-btn" data-fmt-align="right" title="Align right" data-i18n-title="slides.fmt_align_right">R</button>
+                <span class="slides-ribbon-sep" aria-hidden="true"></span>
+                <label class="slides-color-chip" title="Text color" data-i18n-title="slides.fmt_text_color">
+                  <span>A</span>
+                  <input id="fmt-color-text" type="color" value="#f8fafc" />
+                </label>
+                <label class="slides-color-chip" title="Fill color" data-i18n-title="slides.fmt_fill_color">
+                  <span class="slides-color-box"></span>
+                  <input id="fmt-color-bg" type="color" value="#1c2133" />
+                </label>
+                <span class="slides-ribbon-sep" aria-hidden="true"></span>
+                <button type="button" id="btn-el-dup" class="slides-fmt-btn" title="Duplicate element (Ctrl+D)" data-i18n-title="slides.fmt_duplicate_el">++</button>
+                <button type="button" id="btn-el-del" class="slides-fmt-btn is-danger" title="Delete element (Del)" data-i18n-title="slides.fmt_delete_el">×</button>
+              </div>
+            </div>
+
+            <!-- Tab 2: Insert -->
+            <div id="panel-ribbon-insert" class="slides-ribbon-panel hidden" data-ribbon-panel="insert">
+              <div class="slides-ribbon-group">
+                <button type="button" id="btn-add-el-text" class="slides-ribbon-btn" data-i18n="slides.add_text_el">+ Text</button>
+
+                <div class="slides-dropdown-wrap">
+                  <button type="button" id="btn-add-el-shape" class="slides-ribbon-btn" aria-expanded="false" data-i18n="slides.add_shape_el">+ Shape</button>
+                  <div id="slides-shape-menu" class="slides-dropdown-menu hidden">
+                    <button type="button" class="slides-dropdown-item" data-add-shape="rect" data-i18n="slides.shape_rect">Rectangle</button>
+                    <button type="button" class="slides-dropdown-item" data-add-shape="round_rect" data-i18n="slides.shape_round_rect">Rounded Card</button>
+                    <button type="button" class="slides-dropdown-item" data-add-shape="ellipse" data-i18n="slides.shape_ellipse">Ellipse / Circle</button>
+                    <button type="button" class="slides-dropdown-item" data-add-shape="arrow_right" data-i18n="slides.shape_arrow_right">Arrow Right</button>
+                    <button type="button" class="slides-dropdown-item" data-add-shape="badge" data-i18n="slides.shape_badge">Badge / Pill</button>
+                    <button type="button" class="slides-dropdown-item" data-add-shape="line" data-i18n="slides.shape_line">Divider Line</button>
+                  </div>
+                </div>
+
+                <div class="slides-dropdown-wrap">
+                  <button type="button" id="btn-add-el-image" class="slides-ribbon-btn" aria-expanded="false" data-i18n="slides.add_image_el">+ Image</button>
+                  <div id="slides-image-menu" class="slides-dropdown-menu hidden">
+                    <button type="button" id="btn-img-upload" class="slides-dropdown-item" data-i18n="slides.img_upload">Upload from computer</button>
+                    <button type="button" id="btn-img-from-charts" class="slides-dropdown-item" data-i18n="slides.img_from_charts">From Chart Studio</button>
+                  </div>
+                  <input id="slides-image-file-input" type="file" accept="image/*" class="hidden" />
+                </div>
+
+                <button type="button" id="btn-ribbon-import-charts" class="slides-ribbon-btn" data-i18n="slides.import_short">Import from Charts</button>
+                <button type="button" id="btn-add-el-table" class="slides-ribbon-btn" data-i18n="slides.add_mini_table">+ Mini Table</button>
+              </div>
+
+              <span class="slides-ribbon-sep" aria-hidden="true"></span>
+
+              <div class="slides-ribbon-group">
+                <button type="button" id="btn-ribbon-reset-layout" class="slides-ribbon-btn hidden" data-i18n="slides.reset_layout">Reset layout</button>
+                <button type="button" id="btn-ribbon-ungroup-layout" class="slides-ribbon-btn" data-i18n="slides.ungroup_layout">Ungroup to free blocks</button>
+              </div>
+            </div>
+
+            <!-- Tab 3: Design & Transitions -->
+            <div id="panel-ribbon-design" class="slides-ribbon-panel hidden" data-ribbon-panel="design">
+              <div class="slides-ribbon-group">
+                <button
+                  type="button"
+                  id="btn-ribbon-open-themes"
+                  class="slides-ribbon-btn slides-design-theme-btn"
+                  title="Open theme gallery in Style inspector"
+                  data-i18n-title="slides.design_themes_title"
+                >
+                  <span id="ribbon-theme-swatch" class="slides-ribbon-swatch" aria-hidden="true"></span>
+                  <span data-i18n="slides.design_themes_btn">Themes</span>
+                  <span id="ribbon-current-theme-badge" class="slides-theme-badge">Dark Pro</span>
+                </button>
+                <div class="slides-segmented-ctrl" role="group">
+                  <button type="button" id="btn-ribbon-scope-slide" class="slides-seg-pill active" data-i18n="slides.theme_scope_slide">This slide</button>
+                  <button type="button" id="btn-ribbon-scope-deck" class="slides-seg-pill" data-i18n="slides.theme_scope_deck">Whole deck</button>
+                  <button type="button" id="btn-ribbon-apply-all" class="slides-seg-pill" data-i18n="slides.theme_apply_all">Apply to all</button>
+                </div>
+              </div>
+
+              <span class="slides-ribbon-sep" aria-hidden="true"></span>
+
+              <div class="slides-ribbon-group">
+                <span class="slides-ribbon-lbl" data-i18n="slides.transition_label">Transition:</span>
+                <div class="slides-segmented-ctrl" role="group">
+                  <button type="button" class="slides-seg-pill active" data-ribbon-transition="none" data-i18n="slides.trans_none">None</button>
+                  <button type="button" class="slides-seg-pill" data-ribbon-transition="fade" data-i18n="slides.trans_fade">Fade</button>
+                  <button type="button" class="slides-seg-pill" data-ribbon-transition="slide" data-i18n="slides.trans_slide">Slide</button>
+                  <button type="button" class="slides-seg-pill" data-ribbon-transition="zoom" data-i18n="slides.trans_zoom">Zoom</button>
+                </div>
+                <button type="button" id="btn-preview-transition" class="slides-ribbon-btn" data-i18n="slides.trans_preview">Preview</button>
+                <button type="button" id="btn-transition-apply-all" class="slides-ribbon-btn" data-i18n="slides.trans_apply_all">Apply transition to all</button>
+              </div>
+            </div>
+
+            <!-- Tab 4: Arrange & View -->
+            <div id="panel-ribbon-arrange" class="slides-ribbon-panel hidden" data-ribbon-panel="arrange">
+              <div class="slides-ribbon-group">
+                <button type="button" class="slides-fmt-btn" data-align-box="left" title="Align Left" data-i18n-title="slides.align_left">AL</button>
+                <button type="button" class="slides-fmt-btn" data-align-box="center" title="Align Center" data-i18n-title="slides.align_center">AC</button>
+                <button type="button" class="slides-fmt-btn" data-align-box="right" title="Align Right" data-i18n-title="slides.align_right">AR</button>
+                <button type="button" class="slides-fmt-btn" data-align-box="top" title="Align Top" data-i18n-title="slides.align_top">AT</button>
+                <button type="button" class="slides-fmt-btn" data-align-box="middle" title="Align Middle" data-i18n-title="slides.align_middle">AM</button>
+                <button type="button" class="slides-fmt-btn" data-align-box="bottom" title="Align Bottom" data-i18n-title="slides.align_bottom">AB</button>
+                <button type="button" class="slides-fmt-btn" data-distribute-box="horiz" title="Distribute Horizontally" data-i18n-title="slides.dist_horiz">DH</button>
+                <button type="button" class="slides-fmt-btn" data-distribute-box="vert" title="Distribute Vertically" data-i18n-title="slides.dist_vert">DV</button>
+              </div>
+
+              <span class="slides-ribbon-sep" aria-hidden="true"></span>
+
+              <div class="slides-ribbon-group">
+                <button type="button" id="btn-el-front" class="slides-fmt-btn" title="Bring to front" data-i18n-title="slides.fmt_bring_front">Top</button>
+                <button type="button" id="btn-el-forward" class="slides-fmt-btn" title="Bring forward" data-i18n-title="slides.layer_forward">Up</button>
+                <button type="button" id="btn-el-backward" class="slides-fmt-btn" title="Send backward" data-i18n-title="slides.layer_backward">Dn</button>
+                <button type="button" id="btn-el-back" class="slides-fmt-btn" title="Send to back" data-i18n-title="slides.fmt_send_back">Bot</button>
+              </div>
+
+              <span class="slides-ribbon-sep" aria-hidden="true"></span>
+
+              <div class="slides-ribbon-group">
+                <button type="button" id="btn-toggle-grid" class="slides-ribbon-btn" aria-pressed="false" data-i18n="slides.view_grid">Grid</button>
+                <button type="button" id="btn-toggle-guides" class="slides-ribbon-btn" aria-pressed="false" data-i18n="slides.view_guides">Center Guides</button>
+                <select id="slides-zoom-select" class="slides-ribbon-select" aria-label="Zoom" data-i18n-aria-label="slides.zoom_label">
+                  <option value="fit" selected data-i18n="slides.zoom_fit">Fit</option>
+                  <option value="0.5">50%</option>
+                  <option value="0.75">75%</option>
+                  <option value="1">100%</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="slides-canvas-viewport">
+          <div id="slides-canvas-zoom-wrap" class="slides-canvas-zoom-wrap">
+            <div id="slide-preview-canvas" class="slide-canvas is-editable" data-slide-theme="dark_pro"></div>
+          </div>
+        </div>
+
+        <div class="slides-notes-drawer">
+          <button type="button" id="btn-toggle-notes" class="slides-notes-toggle" aria-expanded="false">
+            <span class="slides-notes-toggle-left">
+              <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="8" y1="13" x2="16" y2="13"></line>
+                <line x1="8" y1="17" x2="12" y2="17"></line>
+              </svg>
+              <span data-i18n="slides.notes_toggle">Speaker Notes</span>
+            </span>
+            <svg class="ui-icon ui-icon-xs slides-notes-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"></path>
+            </svg>
+          </button>
+          <div id="slides-notes-body" class="slides-notes-body hidden">
+            <textarea
+              id="slide-notes-input"
+              class="slides-textarea"
+              rows="2"
+              placeholder="Presenter notes for this slide..."
+              data-i18n-placeholder="slides.notes_placeholder"
+            ></textarea>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column (~300px): 3-Tab Contextual Slide Inspector -->
+      <aside class="slides-inspector">
+        <div class="slides-insp-tabs" role="tablist">
+          <button type="button" id="tab-insp-style" class="slides-insp-tab active" data-insp-tab="style" role="tab" aria-selected="true" data-i18n="slides.insp_tab_style">Style</button>
+          <button type="button" id="tab-insp-data" class="slides-insp-tab" data-insp-tab="data" role="tab" aria-selected="false" data-i18n="slides.insp_tab_data">Layout & Data</button>
+          <button type="button" id="tab-insp-ai" class="slides-insp-tab" data-insp-tab="ai" role="tab" aria-selected="false" data-i18n="slides.insp_tab_ai">AI Studio</button>
+        </div>
+
+        <!-- Inspector Panel 1: Style (Themes + Selected Box Appearance) -->
+        <div id="panel-insp-style" class="slides-insp-panel" data-insp-panel="style">
+          <div class="slides-inspector-card">
+            <div class="slides-inspector-head-row">
+              <h2 class="slides-inspector-title" data-i18n="slides.theme_section">PowerPoint Theme (.pptx)</h2>
+              <div class="slides-theme-scope-bar">
+                <button type="button" id="btn-theme-scope-slide" class="slides-scope-pill active" data-i18n="slides.theme_scope_slide">This slide</button>
+                <button type="button" id="btn-theme-scope-deck" class="slides-scope-pill" data-i18n="slides.theme_scope_deck">Whole deck</button>
+              </div>
+            </div>
+
+            <div id="slides-theme-cats" class="slides-theme-cats">
+              <button type="button" class="slides-cat-pill active" data-theme-cat="all" data-i18n="slides.theme_cat_all">All</button>
+              <button type="button" class="slides-cat-pill" data-theme-cat="dark" data-i18n="slides.theme_cat_dark">Dark</button>
+              <button type="button" class="slides-cat-pill" data-theme-cat="light" data-i18n="slides.theme_cat_light">Light</button>
+              <button type="button" class="slides-cat-pill" data-theme-cat="pastel" data-i18n="slides.theme_cat_pastel">Pastel</button>
+              <button type="button" class="slides-cat-pill" data-theme-cat="bold" data-i18n="slides.theme_cat_bold">Bold</button>
+            </div>
+
+            <div id="slides-theme-grid" class="slides-theme-grid"></div>
+
+            <div class="slides-theme-footer-actions">
+              <button type="button" id="btn-theme-apply-all" class="slides-mini-btn" data-i18n="slides.theme_apply_all">Apply to all slides</button>
+              <button type="button" id="btn-theme-reset-slide" class="slides-mini-btn hidden" data-i18n="slides.theme_reset_slide">Reset to deck</button>
+            </div>
+          </div>
+
+          <div id="slides-box-style-card" class="slides-inspector-card">
+            <h2 class="slides-inspector-title" data-i18n="slides.box_style_title">Selected Element Style</h2>
+            <p id="slides-box-style-empty" class="slides-empty-note" data-i18n="slides.box_style_empty">Select any block or shape on the canvas to adjust opacity, corner radius, borders, and shadow.</p>
+            <div id="slides-box-style-fields" class="slides-inspector-controls hidden">
+              <div class="slides-style-row">
+                <label class="slides-field-label" for="insp-box-opacity" data-i18n="slides.box_opacity">Opacity</label>
+                <span id="insp-box-opacity-val" class="slides-counter-badge">100%</span>
+              </div>
+              <input id="insp-box-opacity" class="slides-range-input" type="range" min="10" max="100" step="5" value="100" />
+
+              <div class="slides-style-row">
+                <label class="slides-field-label" for="insp-box-radius" data-i18n="slides.box_radius">Corner Radius</label>
+                <span id="insp-box-radius-val" class="slides-counter-badge">8px</span>
+              </div>
+              <input id="insp-box-radius" class="slides-range-input" type="range" min="0" max="48" step="2" value="8" />
+
+              <div class="slides-style-row">
+                <label class="slides-field-label" for="insp-box-border-w" data-i18n="slides.box_border_w">Border Width</label>
+                <div class="slides-style-inline">
+                  <input id="insp-box-border-w" class="slides-ribbon-select" type="number" min="0" max="12" step="1" value="1" />
+                  <label class="slides-color-chip" title="Border Color" data-i18n-title="slides.box_border_color">
+                    <span class="slides-color-box"></span>
+                    <input id="insp-box-border-color" type="color" value="#313a56" />
+                  </label>
+                </div>
+              </div>
+
+              <label class="slides-style-check">
+                <input id="insp-box-shadow" type="checkbox" />
+                <span class="slides-field-label" data-i18n="slides.box_shadow">Drop Shadow</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Inspector Panel 2: Layout & Data -->
+        <div id="panel-insp-data" class="slides-insp-panel hidden" data-insp-panel="data">
+          <div class="slides-inspector-card">
+            <h2 class="slides-inspector-title" data-i18n="slides.inspector_layout">Slide Layout</h2>
+            <div id="slides-layout-grid" class="slides-layout-grid">
+              <button type="button" class="slides-layout-btn" data-slide-layout="title" data-i18n="slides.type_title">Title</button>
+              <button type="button" class="slides-layout-btn" data-slide-layout="section_header" data-i18n="slides.type_section_header">Section</button>
+              <button type="button" class="slides-layout-btn" data-slide-layout="bullets" data-i18n="slides.type_bullets">Bullets</button>
+              <button type="button" class="slides-layout-btn" data-slide-layout="two_columns" data-i18n="slides.type_two_columns">Two Columns</button>
+              <button type="button" class="slides-layout-btn" data-slide-layout="kpi" data-i18n="slides.type_kpi">KPI Metrics</button>
+              <button type="button" class="slides-layout-btn" data-slide-layout="timeline" data-i18n="slides.type_timeline">Timeline</button>
+              <button type="button" class="slides-layout-btn" data-slide-layout="quote" data-i18n="slides.type_quote">Quote</button>
+              <button type="button" class="slides-layout-btn" data-slide-layout="table" data-i18n="slides.type_table">Native Table</button>
+              <button type="button" class="slides-layout-btn" data-slide-layout="chart" data-i18n="slides.type_chart">Native Chart</button>
+              <button type="button" class="slides-layout-btn" data-slide-layout="blank" data-i18n="slides.type_blank">Blank</button>
+            </div>
+            <div class="slides-layout-actions">
+              <button type="button" id="btn-reset-slot-layout" class="slides-mini-btn hidden" data-i18n="slides.reset_layout">Reset layout</button>
+              <button type="button" id="btn-ungroup-layout" class="slides-mini-btn" data-i18n="slides.ungroup_layout">Ungroup layout to free blocks</button>
+            </div>
+          </div>
+
+          <div class="slides-inspector-card">
+            <h2 class="slides-inspector-title" data-i18n="slides.inspector_controls">Layout Settings</h2>
+            <div id="slide-inspector-controls" class="slides-inspector-controls"></div>
+          </div>
+
+          <div class="slides-inspector-card">
+            <h2 class="slides-inspector-title" data-i18n="slides.notes_toggle">Speaker Notes</h2>
+            <textarea
+              id="slide-insp-notes-input"
+              class="slides-textarea"
+              rows="4"
+              placeholder="Presenter notes for this slide..."
+              data-i18n-placeholder="slides.notes_placeholder"
+            ></textarea>
+          </div>
+        </div>
+
+        <!-- Inspector Panel 3: AI Studio -->
+        <div id="panel-insp-ai" class="slides-insp-panel hidden" data-insp-panel="ai">
+          <div class="slides-inspector-card">
+            <h2 class="slides-inspector-title" data-i18n="slides.ai_quick_title">1-Click AI Actions</h2>
+            <div class="slides-ai-quick-grid">
+              <button type="button" id="btn-ai-quick-condense" class="slides-ai-quick-btn" data-ai-quick="condense" data-i18n="slides.ai_quick_condense">Condense Text</button>
+              <button type="button" id="btn-ai-quick-kpi" class="slides-ai-quick-btn" data-ai-quick="kpi" data-i18n="slides.ai_quick_kpi">Add Numbers & KPI</button>
+              <button type="button" id="btn-ai-quick-notes" class="slides-ai-quick-btn" data-ai-quick="notes" data-i18n="slides.ai_quick_notes">Generate Speaker Notes</button>
+              <div class="slides-ai-translate-row">
+                <select id="ai-quick-lang" class="slides-select" aria-label="Target language">
+                  <option value="ru">RU</option>
+                  <option value="en">EN</option>
+                  <option value="ka">KA</option>
+                </select>
+                <button type="button" id="btn-ai-quick-translate" class="slides-ai-quick-btn" data-ai-quick="translate" data-i18n="slides.ai_quick_translate">Translate Slide</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="slides-inspector-card">
+            <div class="slides-ai-title-wrap">
+              <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3l1.9 5.8L20 10.7l-5.8 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9L12 3z"></path>
+              </svg>
+              <h2 class="slides-inspector-title" data-i18n="slides.improve_title">Improve Current Slide with AI</h2>
+            </div>
+            <form id="slide-improve-form" class="slides-improve-form">
+              <textarea
+                id="slide-improve-prompt"
+                class="slides-textarea"
+                rows="2"
+                placeholder="E.g.: Tighten the bullets, add concrete figures, or rewrite notes"
+                data-i18n-placeholder="slides.improve_placeholder"
+              ></textarea>
+              <div class="slides-improve-actions">
+                <select
+                  id="slide-improve-model"
+                  class="hidden"
+                  aria-hidden="true"
+                  aria-label="AI model"
+                  data-i18n-aria-label="slides.ai_model_label"
+                >
+                  <option value="auto" data-i18n="slides.ai_model_auto_short">Auto</option>
+                  <option value="ilkor-1.5-flash-lite" data-i18n="slides.ai_model_flash_lite_short">1.5 Flash-Lite</option>
+                  <option value="ilkor-flash" selected data-i18n="slides.ai_model_flash">1.5 Flash</option>
+                  <option value="ilkor-pro" data-i18n="slides.ai_model_pro">1.0 Pro</option>
+                </select>
+
+                <div class="studio-picker-wrap">
+                  <button
+                    type="button"
+                    id="btn-improve-ai-model-trigger"
+                    class="studio-model-trigger"
+                    aria-haspopup="listbox"
+                    aria-expanded="false"
+                    title="AI model"
+                    data-i18n-title="slides.ai_model_label"
+                  >
+                    <svg class="ui-icon ui-icon-xs studio-model-trigger-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 3l1.9 5.8L20 10.7l-5.8 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9L12 3z"></path>
+                    </svg>
+                    <span id="improve-ai-model-label" class="studio-model-trigger-label" data-i18n="slides.ai_model_flash_short">1.5 Flash</span>
+                    <span id="improve-ai-model-tier" class="studio-model-tier-badge tier-fast" data-i18n="slides.ai_model_tier_fast">Fast</span>
+                    <svg class="studio-picker-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                  </button>
+                  <div id="slide-improve-model-popover" class="studio-model-popover hidden" role="listbox"></div>
+                </div>
+
+                <button
+                  type="button"
+                  id="btn-improve-ai-web"
+                  class="slides-ai-toggle-btn studio-tool-pill"
+                  aria-pressed="false"
+                  title="Search the internet for up-to-date facts and figures"
+                  data-i18n-title="slides.ai_web_title"
+                >
+                  <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="2" y1="12" x2="22" y2="12"></line>
+                    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                  </svg>
+                  <span data-i18n="slides.ai_web_btn">Web Search</span>
+                </button>
+
+                <button
+                  type="button"
+                  id="btn-improve-ai-think"
+                  class="slides-ai-toggle-btn studio-tool-pill"
+                  aria-pressed="false"
+                  title="Enable step-by-step reasoning before generating slides"
+                  data-i18n-title="slides.ai_think_title"
+                >
+                  <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path>
+                    <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"></path>
+                  </svg>
+                  <span data-i18n="slides.ai_think_btn">Think</span>
+                </button>
+
+                <div id="improve-thinking-depth-picker" class="studio-picker-wrap thinking-depth-picker">
+                  <button
+                    type="button"
+                    id="btn-improve-thinking-depth"
+                    class="slides-ai-toggle-btn studio-tool-pill studio-depth-pill thinking-depth-btn"
+                    aria-haspopup="listbox"
+                    aria-expanded="false"
+                    aria-pressed="false"
+                    aria-controls="slide-improve-thinking-depth-popover"
+                    title="Analysis depth: Auto"
+                    data-i18n-title="thinking_depth.btn_title_auto"
+                  >
+                    <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M9 18h6"></path>
+                      <path d="M10 22h4"></path>
+                      <path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"></path>
+                    </svg>
+                    <span id="improve-thinking-depth-label" data-i18n="thinking_depth.label_auto">Thinking: Auto</span>
+                    <svg class="thinking-depth-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                  </button>
+                  <div
+                    id="slide-improve-thinking-depth-popover"
+                    class="studio-depth-popover thinking-depth-popover hidden"
+                    role="listbox"
+                    aria-label="Analysis depth"
+                    data-i18n-aria-label="thinking_depth.popover_aria"
+                  ></div>
+                </div>
+
+                <button type="submit" id="btn-slide-improve" class="slides-primary-btn" data-i18n="slides.improve_btn">Improve Slide</button>
+              </div>
+            </form>
+            <p id="slide-improve-status" class="slides-ai-status hidden"></p>
+            <details id="slide-improve-thinking-box" class="thinking-box studio-thinking-box hidden">
+              <summary class="thinking-summary">
+                <span class="thinking-summary-left">
+                  <svg class="ui-icon ui-icon-xs thinking-sparkles-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3l1.9 5.8L20 10.7l-5.8 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9L12 3z"></path>
+                  </svg>
+                  <span class="thinking-title" data-i18n="think.heading">Reasoning / Thoughts</span>
+                  <span class="thinking-depth-badge hidden"></span>
+                  <span class="thinking-live-dot" aria-hidden="true"></span>
+                </span>
+                <svg class="ui-icon ui-icon-xs thinking-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </summary>
+              <div class="thinking-body-wrap">
+                <div class="thinking-content"></div>
+              </div>
+            </details>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Generate Deck with AI Modal -->
+  <div id="slides-ai-modal" class="slides-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="slides-ai-modal-title">
+    <div class="slides-modal-card">
+      <div class="slides-section-head">
+        <div class="slides-ai-title-wrap">
+          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l1.9 5.8L20 10.7l-5.8 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9L12 3z"></path>
+          </svg>
+          <h2 id="slides-ai-modal-title" class="slides-inspector-title" data-i18n="slides.ai_modal_title">Generate Presentation with AI</h2>
+        </div>
+        <button type="button" id="btn-close-ai-modal" class="slides-mini-btn" data-i18n="slides.close">Close</button>
+      </div>
+
+      <form id="slides-ai-form" class="slides-ai-form">
+        <textarea
+          id="slides-ai-topic"
+          class="slides-textarea"
+          rows="4"
+          placeholder="Topic, outline, or source text for slides..."
+          data-i18n-placeholder="slides.ai_topic_placeholder"
+        ></textarea>
+
+        <div class="slides-ai-controls">
+          <select
+            id="slides-ai-count"
+            class="hidden"
+            aria-hidden="true"
+            aria-label="Slides count"
+            data-i18n-aria-label="slides.ai_slides_count"
+          >
+            <option value="4">4</option>
+            <option value="6" selected>6</option>
+            <option value="8">8</option>
+            <option value="10">10</option>
+            <option value="12">12</option>
+          </select>
+
+          <div class="studio-picker-wrap">
+            <button
+              type="button"
+              id="btn-slides-ai-count-trigger"
+              class="studio-count-trigger"
+              aria-haspopup="listbox"
+              aria-expanded="false"
+              title="Slides count"
+              data-i18n-title="slides.ai_slides_count"
+            >
+              <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="12" rx="2"></rect>
+                <path d="M7 20h10"></path>
+                <path d="M12 16v4"></path>
+              </svg>
+              <span id="slides-ai-count-label">6 slides</span>
+              <svg class="studio-picker-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div id="slides-ai-count-popover" class="studio-count-popover hidden" role="listbox"></div>
+          </div>
+
+          <select
+            id="slides-ai-model"
+            class="hidden"
+            aria-hidden="true"
+            aria-label="AI model"
+            data-i18n-aria-label="slides.ai_model_label"
+          >
+            <option value="auto" data-i18n="slides.ai_model_auto_short">Auto</option>
+            <option value="ilkor-1.5-flash-lite" data-i18n="slides.ai_model_flash_lite_short">1.5 Flash-Lite</option>
+            <option value="ilkor-flash" selected data-i18n="slides.ai_model_flash">1.5 Flash</option>
+            <option value="ilkor-pro" data-i18n="slides.ai_model_pro">1.0 Pro</option>
+          </select>
+
+          <div class="studio-picker-wrap">
+            <button
+              type="button"
+              id="btn-slides-ai-model-trigger"
+              class="studio-model-trigger"
+              aria-haspopup="listbox"
+              aria-expanded="false"
+              title="AI model"
+              data-i18n-title="slides.ai_model_label"
+            >
+              <svg class="ui-icon ui-icon-xs studio-model-trigger-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3l1.9 5.8L20 10.7l-5.8 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9L12 3z"></path>
+              </svg>
+              <span id="slides-ai-model-label" class="studio-model-trigger-label" data-i18n="slides.ai_model_flash_short">1.5 Flash</span>
+              <span id="slides-ai-model-tier" class="studio-model-tier-badge tier-fast" data-i18n="slides.ai_model_tier_fast">Fast</span>
+              <svg class="studio-picker-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div id="slides-ai-model-popover" class="studio-model-popover hidden" role="listbox"></div>
+          </div>
+
+          <button
+            type="button"
+            id="btn-slides-ai-web"
+            class="slides-ai-toggle-btn studio-tool-pill"
+            aria-pressed="false"
+            title="Search the internet for up-to-date facts and figures"
+            data-i18n-title="slides.ai_web_title"
+          >
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="2" y1="12" x2="22" y2="12"></line>
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+            </svg>
+            <span data-i18n="slides.ai_web_btn">Web Search</span>
+          </button>
+
+          <button
+            type="button"
+            id="btn-slides-ai-think"
+            class="slides-ai-toggle-btn studio-tool-pill"
+            aria-pressed="false"
+            title="Enable step-by-step reasoning before generating slides"
+            data-i18n-title="slides.ai_think_title"
+          >
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path>
+              <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"></path>
+            </svg>
+            <span data-i18n="slides.ai_think_btn">Think</span>
+          </button>
+
+          <div id="slides-thinking-depth-picker" class="studio-picker-wrap thinking-depth-picker">
+            <button
+              type="button"
+              id="btn-slides-thinking-depth"
+              class="slides-ai-toggle-btn studio-tool-pill studio-depth-pill thinking-depth-btn"
+              aria-haspopup="listbox"
+              aria-expanded="false"
+              aria-pressed="false"
+              aria-controls="slides-ai-thinking-depth-popover"
+              title="Analysis depth: Auto"
+              data-i18n-title="thinking_depth.btn_title_auto"
+            >
+              <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 18h6"></path>
+                <path d="M10 22h4"></path>
+                <path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"></path>
+              </svg>
+              <span id="slides-thinking-depth-label" data-i18n="thinking_depth.label_auto">Thinking: Auto</span>
+              <svg class="thinking-depth-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <div
+              id="slides-ai-thinking-depth-popover"
+              class="studio-depth-popover thinking-depth-popover hidden"
+              role="listbox"
+              aria-label="Analysis depth"
+              data-i18n-aria-label="thinking_depth.popover_aria"
+            ></div>
+          </div>
+
+          <button type="submit" id="btn-slides-ai-generate" class="slides-primary-btn" data-i18n="slides.ai_generate">Generate Deck</button>
+        </div>
+      </form>
+      <p id="slides-ai-status" class="slides-ai-status hidden"></p>
+      <details id="slides-ai-thinking-box" class="thinking-box studio-thinking-box hidden">
+        <summary class="thinking-summary">
+          <span class="thinking-summary-left">
+            <svg class="ui-icon ui-icon-xs thinking-sparkles-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3l1.9 5.8L20 10.7l-5.8 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9L12 3z"></path>
+            </svg>
+            <span class="thinking-title" data-i18n="think.heading">Reasoning / Thoughts</span>
+            <span class="thinking-depth-badge hidden"></span>
+            <span class="thinking-live-dot" aria-hidden="true"></span>
+          </span>
+          <svg class="ui-icon ui-icon-xs thinking-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </summary>
+        <div class="thinking-body-wrap">
+          <div class="thinking-content"></div>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <!-- Import from Chart Studio Modal -->
+  <div id="slides-import-modal" class="slides-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="slides-import-modal-title">
+    <div class="slides-modal-card">
+      <div class="slides-section-head">
+        <h2 id="slides-import-modal-title" class="slides-inspector-title" data-i18n="slides.import_modal_title">Import from Chart Studio</h2>
+        <button type="button" id="btn-close-import-modal" class="slides-mini-btn" data-i18n="slides.close">Close</button>
+      </div>
+      <div id="slides-import-list" class="slides-import-list"></div>
+    </div>
+  </div>
+
+  <!-- Fullscreen Slideshow Overlay (F5) -->
+  <div id="slides-present-overlay" class="slides-present-overlay hidden" role="dialog" aria-modal="true">
+    <div class="slides-present-stage">
+      <div id="slides-present-canvas" class="slide-canvas is-presenting" data-slide-theme="dark_pro"></div>
+    </div>
+
+    <div id="slides-present-hud" class="slides-present-hud">
+      <button
+        type="button"
+        id="btn-present-prev"
+        class="slides-hud-btn"
+        title="Previous slide"
+        data-i18n-title="slides.present_prev"
+        aria-label="Previous slide"
+        data-i18n-aria-label="slides.present_prev"
+      >
+        <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m15 18-6-6 6-6"></path>
+        </svg>
+      </button>
+      <span id="slides-present-counter" class="slides-hud-counter">1 / 1</span>
+      <button
+        type="button"
+        id="btn-present-next"
+        class="slides-hud-btn"
+        title="Next slide"
+        data-i18n-title="slides.present_next"
+        aria-label="Next slide"
+        data-i18n-aria-label="slides.present_next"
+      >
+        <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m9 18 6-6-6-6"></path>
+        </svg>
+      </button>
+      <button type="button" id="btn-present-exit" class="slides-hud-btn is-exit">
+        <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12"></path>
+        </svg>
+        <span data-i18n="slides.present_exit">Exit</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Presenter View Overlay (Dual Pane: Current Slide + Timer / Next Slide / Speaker Notes) -->
+  <div id="slides-presenter-overlay" class="slides-presenter-overlay hidden" role="dialog" aria-modal="true">
+    <div class="slides-presenter-topbar">
+      <div class="slides-presenter-topbar-left">
+        <span class="brand-logo" aria-hidden="true">I</span>
+        <span id="presenter-deck-title" class="slides-presenter-title">Ilkor AI Presentation</span>
+        <span id="presenter-slide-counter" class="slides-counter-badge">1 / 1</span>
+      </div>
+      <div class="slides-presenter-topbar-right">
+        <button
+          type="button"
+          id="btn-presenter-prev"
+          class="slides-hud-btn"
+          title="Previous slide"
+          data-i18n-title="slides.present_prev"
+          aria-label="Previous slide"
+          data-i18n-aria-label="slides.present_prev"
+        >
+          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m15 18-6-6 6-6"></path>
+          </svg>
+        </button>
+        <button
+          type="button"
+          id="btn-presenter-next"
+          class="slides-hud-btn"
+          title="Next slide"
+          data-i18n-title="slides.present_next"
+          aria-label="Next slide"
+          data-i18n-aria-label="slides.present_next"
+        >
+          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m9 18 6-6-6-6"></path>
+          </svg>
+        </button>
+        <button type="button" id="btn-presenter-exit" class="slides-hud-btn is-exit">
+          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+          </svg>
+          <span data-i18n="slides.present_exit">Exit</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="slides-presenter-grid">
+      <div class="slides-presenter-main">
+        <div id="slides-presenter-canvas" class="slide-canvas is-presenting" data-slide-theme="dark_pro"></div>
+      </div>
+
+      <aside class="slides-presenter-side">
+        <div class="slides-presenter-card">
+          <div class="slides-presenter-card-head">
+            <span class="slides-inspector-title" data-i18n="slides.presenter_timer">Timer</span>
+            <div class="slides-presenter-timer-actions">
+              <button type="button" id="btn-presenter-timer-toggle" class="slides-mini-btn" data-i18n="slides.presenter_pause">Pause</button>
+              <button type="button" id="btn-presenter-timer-reset" class="slides-mini-btn" data-i18n="slides.presenter_reset">Reset</button>
+            </div>
+          </div>
+          <div id="presenter-timer-display" class="slides-presenter-timer-val">00:00</div>
+        </div>
+
+        <div class="slides-presenter-card">
+          <div class="slides-presenter-card-head">
+            <span class="slides-inspector-title" data-i18n="slides.presenter_next_label">Next Slide</span>
+          </div>
+          <div id="slides-presenter-next-wrap" class="slides-presenter-next-wrap">
+            <div id="slides-presenter-next-canvas" class="slide-canvas is-presenter-next" data-slide-theme="dark_pro"></div>
+            <div id="slides-presenter-end-badge" class="slides-presenter-end-badge hidden" data-i18n="slides.presenter_end">End of presentation</div>
+          </div>
+        </div>
+
+        <div class="slides-presenter-card slides-presenter-notes-card">
+          <div class="slides-presenter-card-head">
+            <span class="slides-inspector-title" data-i18n="slides.notes_toggle">Speaker Notes</span>
+            <div class="slides-presenter-font-btns">
+              <button type="button" id="btn-presenter-font-dec" class="slides-mini-btn" title="Decrease notes font size" data-i18n-title="slides.presenter_font_dec">A-</button>
+              <button type="button" id="btn-presenter-font-inc" class="slides-mini-btn" title="Increase notes font size" data-i18n-title="slides.presenter_font_inc">A+</button>
+            </div>
+          </div>
+          <div id="slides-presenter-notes-body" class="slides-presenter-notes-body"></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div id="slides-toast" class="slides-toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/static/js/i18n.js?v=2.3"></script>
+  <script src="/static/js/slides.js?v=1.0"></script>
+</body>
+</html>
