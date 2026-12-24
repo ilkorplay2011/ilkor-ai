@@ -16,3 +16,6 @@ dataset/*.jsonl
 *.pyc
 *.db
 *.db.bak
+
+GEMINI.md
+gemini.md
