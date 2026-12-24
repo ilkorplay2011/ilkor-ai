@@ -1,88 +1,88 @@
 # Ilkor AI
 
-Локальный веб-портал на **FastAPI + httpx + SQLite** и чистом **HTML / CSS / JavaScript** (без сборщиков) для работы с локальными LLM и vision-моделями в **Ollama**. Поддерживает потоковый чат (SSE), веб-поиск без API-ключей, анализ изображений, озвучку, экспорт документов и две встроенные студии: **диаграмм** (`/charts`) и **презентаций** (`/slides`).
+A local web portal built with **FastAPI + httpx + SQLite** and pure **HTML / CSS / JavaScript** (no bundlers) for working with local LLMs and vision models in **Ollama**. Supports streaming chat (SSE), API-key-free web search, image analysis, text-to-speech, document export, and two built-in studios: **Charts** (`/charts`) and **Slides** (`/slides`).
 
-## Стек и зависимости
+## Stack & Dependencies
 
 - **Backend:** Python, `fastapi>=0.115.0`, `uvicorn>=0.32.0`, `httpx>=0.27.0`, `python-multipart>=0.0.9`
-- **БД:** SQLite (автоматическая инициализация и миграция при старте)
-- **LLM / Vision:** локальный сервер [Ollama](https://ollama.com/) (`Modelfile.*` в корне)
-- **Веб-поиск и парсинг:** `trafilatura>=2.0.0`, `pypdf>=4.0.0`, `python-docx>=1.1.0`
-- **Экспорт и графика:** `python-pptx>=1.0.2`, `Pillow>=10.0.0` (DOCX, PPTX, PDF)
-- **Озвучка (TTS):** `gTTS>=2.5.0` (активный серверный синтез с MD5-кэшем в памяти), `edge-tts>=6.1.12` (зависимость в окружении, проверяется при старте) и браузерный Web Speech API (резервный вариант)
-- **Frontend:** Vanilla HTML/CSS/JS, мультиязычность (`en`, `ru`, `ka` в `static/js/i18n.js`), Pyodide Web Worker (`v0.27.5` с `cdn.jsdelivr.net`) для выполнения Python/Matplotlib/NumPy в студии диаграмм
+- **Database:** SQLite (automatic initialization and migration on startup)
+- **LLM / Vision:** local [Ollama](https://ollama.com/) server (`Modelfile.*` in root)
+- **Web Search & Parsing:** `trafilatura>=2.0.0`, `pypdf>=4.0.0`, `python-docx>=1.1.0`
+- **Export & Graphics:** `python-pptx>=1.0.2`, `Pillow>=10.0.0` (DOCX, PPTX, PDF)
+- **Text-to-Speech (TTS):** `gTTS>=2.5.0` (active server-side synthesis with in-memory MD5 cache), `edge-tts>=6.1.12` (dependency in the environment, checked at startup), and browser Web Speech API (fallback)
+- **Frontend:** Vanilla HTML/CSS/JS, multilingual (`en`, `ru`, `ka` in `static/js/i18n.js`), Pyodide Web Worker (`v0.27.5` from `cdn.jsdelivr.net`) for running Python/Matplotlib/NumPy in the Charts Studio
 
-## Структура проекта
+## Project Structure
 
 ```text
 ai_site_protoypey/
-├── app.py                        # Точка входа FastAPI, lifespan, страницы /, /charts, /slides и экспорт PPTX/PDF
-├── config.py                     # Переменные окружения, модели, лимиты, бюджеты контекста, глубина размышлений, пресеты поиска
-├── requirements.txt              # Python-зависимости
-├── Modelfile.1.5-flash-lite      # Профиль Ollama (qwen3.5:2b, num_ctx=4096)
-├── Modelfile.flash               # Профиль Ollama (qwen3.5:4b, num_ctx=4096)
-├── Modelfile.flash-lite          # Профиль Ollama (qwen2.5:3b, num_ctx=4096)
-├── Modelfile.pro                 # Профиль Ollama (qwen3:8b, num_ctx=4096)
-├── Modelfile.vision              # Профиль Ollama (qwen3.5:4b, num_ctx=2048, num_predict=350)
-├── database.db                   # Локальная база SQLite (создаётся/мигрируется автоматически)
+├── app.py                        # FastAPI entry point, lifespan, pages /, /charts, /slides, and PPTX/PDF export
+├── config.py                     # Environment variables, models, limits, context budgets, thinking depth, search presets
+├── requirements.txt              # Python dependencies
+├── Modelfile.1.5-flash-lite      # Ollama profile (qwen3.5:2b, num_ctx=4096)
+├── Modelfile.flash               # Ollama profile (qwen3.5:4b, num_ctx=4096)
+├── Modelfile.flash-lite          # Ollama profile (qwen2.5:3b, num_ctx=4096)
+├── Modelfile.pro                 # Ollama profile (qwen3:8b, num_ctx=4096)
+├── Modelfile.vision              # Ollama profile (qwen3.5:4b, num_ctx=2048, num_predict=350)
+├── database.db                   # Local SQLite database (created/migrated automatically)
 ├── dataset/
-│   └── feedback.jsonl            # Обезличенный датасет оценок 👍/👎
+│   └── feedback.jsonl            # Anonymized 👍/👎 feedback dataset
 ├── backend/
-│   ├── auth.py                   # Хэширование паролей (PBKDF2), HttpOnly-сессии, проверка ролей
-│   ├── database.py               # SQLite-схема, миграции, квоты, промокоды, папки, чаты, память
-│   ├── file_parser.py            # Безопасное извлечение текста (.py, .txt, .md, .json, .pdf, .docx, .zip)
-│   ├── memory_service.py         # Выборочное извлечение долгосрочных фактов в global_memory
-│   ├── ollama_client.py          # Асинхронный клиент Ollama и логика авто-роутинга
-│   ├── pptx_builder.py           # Сборка презентаций .pptx (python-pptx) и .pdf (Pillow)
-│   ├── vision.py                 # Обработка изображений и запросы к ilkor-vision
-│   ├── web_search.py             # Гибридный и точечный поиск без API-ключей
+│   ├── auth.py                   # Password hashing (PBKDF2), HttpOnly sessions, role verification
+│   ├── database.py               # SQLite schema, migrations, quotas, promo codes, folders, chats, memory
+│   ├── file_parser.py            # Safe text extraction (.py, .txt, .md, .json, .pdf, .docx, .zip)
+│   ├── memory_service.py         # Selective extraction of long-term facts into global_memory
+│   ├── ollama_client.py          # Async Ollama client and auto-routing logic
+│   ├── pptx_builder.py           # Presentation builder for .pptx (python-pptx) and .pdf (Pillow)
+│   ├── vision.py                 # Image processing and requests to ilkor-vision
+│   ├── web_search.py             # Hybrid and targeted search without API keys
 │   └── routes/
 │       ├── auth.py               # /api/auth/*, /api/subscription/*, /api/admin/*
 │       ├── chat.py               # /api/health, /api/models, /api/chat (SSE)
-│       ├── chats.py              # /api/chats CRUD, поиск по чатам, закрепление, /api/search/presets
+│       ├── chats.py              # /api/chats CRUD, chat search, pinning, /api/search/presets
 │       ├── export.py             # /api/export/docx
-│       ├── extensions.py         # Заготовки (stubs) под ComfyUI и /api/presentations/generate
+│       ├── extensions.py         # Stubs for ComfyUI and /api/presentations/generate
 │       ├── files_feedback.py     # /api/files/extract, /api/feedback
 │       ├── folders.py            # /api/folders CRUD
-│       ├── memory.py             # /api/memory CRUD и /api/memory/extract
-│       └── system_tts.py         # /api/tts (gTTS + MD5-кэш)
+│       ├── memory.py             # /api/memory CRUD and /api/memory/extract
+│       └── system_tts.py         # /api/tts (gTTS + MD5 cache)
 ├── static/
-│   ├── index.html                # Основной чат, авторизация, настройки, админ-панель
-│   ├── charts.html               # Студия диаграмм (/charts)
-│   ├── slides.html               # Студия презентаций (/slides)
-│   ├── 404.html                  # Страница 404
+│   ├── index.html                # Main chat, auth, settings, admin panel
+│   ├── charts.html               # Charts Studio (/charts)
+│   ├── slides.html               # Slides Studio (/slides)
+│   ├── 404.html                  # 404 page
 │   ├── favicon.svg
 │   ├── css/
-│   │   ├── style.css             # Стили основного чата (темы: cream, dark, light, midnight, emerald, nordic, amethyst)
+│   │   ├── style.css             # Main chat styles (themes: cream, dark, light, midnight, emerald, nordic, amethyst)
 │   │   ├── charts.css
 │   │   └── slides.css
 │   └── js/
-│       ├── app.js                # Чат, SSE, Thinking, TTS, файлы, изображения, память, перенос в студии
-│       ├── charts.js             # Конструктор графиков, AI-ассистент, Pyodide-очередь и экспорт
-│       ├── slides.js             # Редактор слайдов 16:9, AI-генерация/улучшение, экспорт
-│       ├── pyodide-worker.js     # Web Worker для выполнения Python в браузере
-│       └── i18n.js               # Словари локализации (en, ru, ka)
+│       ├── app.js                # Chat, SSE, Thinking, TTS, files, images, memory, studio transfer
+│       ├── charts.js             # Chart builder, AI assistant, Pyodide queue, and export
+│       ├── slides.js             # 16:9 slide editor, AI generation/refinement, export
+│       ├── pyodide-worker.js     # Web Worker for executing Python in the browser
+│       └── i18n.js               # Localization dictionaries (en, ru, ka)
 └── tests/
-    └── test_backend.py           # Автотесты бэкенда и статические проверки фронтенда (81 тест)
+    └── test_backend.py           # Backend automated tests and static frontend checks (81 tests)
 ```
 
-## Переменные окружения
+## Environment Variables
 
-Все переменные необязательные — в `config.py` заданы значения по умолчанию.
+All variables are optional — default values are defined in `config.py`.
 
-| Имя переменной | Назначение |
+| Variable Name | Description |
 | --- | --- |
-| `OLLAMA_BASE_URL` | Базовый URL локального сервера Ollama. |
-| `ILKOR_HOST` | Хост привязки Uvicorn (`127.0.0.1` — только локально, `0.0.0.0` — доступ из локальной сети/VPN). |
-| `ILKOR_PORT` | Порт HTTP-сервера портала. |
-| `ILKOR_DB_PATH` | Путь к файлу базы данных SQLite. |
-| `ILKOR_FEEDBACK_PATH` | Путь к JSONL-файлу обезличенного датасета оценок. |
-| `COMFYUI_BASE_URL` | URL будущего сервера ComfyUI (используется заглушкой в `backend/routes/extensions.py`). |
-| `ILKOR_PPTX_DIR` | Каталог вывода для заглушки `/api/presentations/generate` (используется в `backend/routes/extensions.py`). |
+| `OLLAMA_BASE_URL` | Base URL of the local Ollama server. |
+| `ILKOR_HOST` | Uvicorn bind host (`127.0.0.1` for local only, `0.0.0.0` for LAN/VPN access). |
+| `ILKOR_PORT` | HTTP server port for the portal. |
+| `ILKOR_DB_PATH` | Path to the SQLite database file. |
+| `ILKOR_FEEDBACK_PATH` | Path to the JSONL file for the anonymized feedback dataset. |
+| `COMFYUI_BASE_URL` | URL of a future ComfyUI server (used by the stub in `backend/routes/extensions.py`). |
+| `ILKOR_PPTX_DIR` | Output directory for the `/api/presentations/generate` stub (used in `backend/routes/extensions.py`). |
 
-## Локальный запуск
+## Local Setup
 
-1. **Установите и запустите Ollama**, затем загрузите базовые модели и создайте профили из `Modelfile.*`:
+1. **Install and start Ollama**, then pull the base models and create the profiles from `Modelfile.*`:
 
 ```powershell
 ollama pull qwen3.5:2b
@@ -97,75 +97,75 @@ ollama create ilkor-pro -f Modelfile.pro
 ollama create ilkor-vision -f Modelfile.vision
 ```
 
-2. **Активируйте виртуальное окружение и установите зависимости:**
+2. **Activate the virtual environment and install dependencies:**
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
-3. **Запустите портал:**
+3. **Start the portal:**
 
 ```powershell
 .\.venv\Scripts\python.exe app.py
 ```
 
-4. **Откройте в браузере:** `http://127.0.0.1:8000` (студии доступны на `/charts` и `/slides`). Первый зарегистрированный пользователь автоматически получает роль `admin`.
+4. **Open in your browser:** `http://127.0.0.1:8000` (studios are available at `/charts` and `/slides`). The first registered user automatically receives the `admin` role.
 
-### Запуск тестов
+### Running Tests
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests
 ```
 
-## Реализованные возможности
+## Implemented Features
 
-### Модели, роутинг и размышления (Thinking)
-- Доступные профили: `ilkor-1.5-flash-lite`, `ilkor-flash`, `ilkor-pro`, `ilkor-flash-lite`, `ilkor-vision`.
-- Режим **Авто** выбирает подходящую модель в зависимости от сложности, длины запроса, вложений, веб-поиска и прав доступа.
-- Потоковый вывод через **SSE** (`POST /api/chat`) с поддержкой кнопки **Стоп** (`AbortController`).
-- Настраиваемая глубина размышлений (`auto`, `low`, `medium`, `high`) с отдельным сворачиваемым блоком Thinking и подстановкой текущей даты/времени сервера в системный промпт.
+### Models, Routing & Thinking
+- Available profiles: `ilkor-1.5-flash-lite`, `ilkor-flash`, `ilkor-pro`, `ilkor-flash-lite`, `ilkor-vision`.
+- **Auto** mode selects the appropriate model based on complexity, prompt length, attachments, web search, and access permissions.
+- Streaming output via **SSE** (`POST /api/chat`) with **Stop** button support (`AbortController`).
+- Configurable thinking depth (`auto`, `low`, `medium`, `high`) with a separate collapsible Thinking block and automatic injection of the current server date/time into the system prompt.
 
-### Аккаунты, тарифы, лимиты и админ-панель
-- Регистрация и вход по логину/паролю (`PBKDF2-HMAC-SHA256`, `HttpOnly` cookie-сессии в таблице `sessions`, ограничение попыток входа).
-- Роли `admin` (безлимит, доступ к админ-панели) и `user`.
-- Тарифы **`free`** и **`pro`** с отдельными суточными лимитами по каждой модели (таблица `user_model_daily_usage`).
-- Поддержка промокодов (`promo_codes`, `promo_redemptions`, `POST /api/subscription/promo`).
-- Админ-API (`/api/admin/overview`, `/api/admin/users`, смена ролей/лимитов, сброс квот, управление промокодами и глобальными лимитами).
+### Accounts, Plans, Limits & Admin Panel
+- Login and registration with username/password (`PBKDF2-HMAC-SHA256`, `HttpOnly` cookie sessions in the `sessions` table, login attempt rate limiting).
+- Roles: `admin` (unlimited access, admin panel access) and `user`.
+- **`free`** and **`pro`** plans with separate daily limits per model (`user_model_daily_usage` table).
+- Promo code support (`promo_codes`, `promo_redemptions`, `POST /api/subscription/promo`).
+- Admin API (`/api/admin/overview`, `/api/admin/users`, role/limit changes, quota resets, promo code and global limit management).
 
-### Локальный контекст чатов и глобальная память
-- **Локальная история чата:** изолированные чаты (`chats`, `messages`) и папки (`chat_folders`), закрепление, переименование, удаление и поиск по чатам (`GET /api/chats/search`). При отправке запроса контекст обрезается по бюджетам из `config.py`.
-- **Глобальная память (`global_memory`):** автоматическое и ручное извлечение долгосрочных фактов о пользователе (`POST /api/memory/extract`), CRUD в настройках и подмешивание релевантных фактов во все чаты пользователя.
+### Local Chat Context & Global Memory
+- **Local chat history:** isolated chats (`chats`, `messages`) and folders (`chat_folders`), pinning, renaming, deletion, and chat search (`GET /api/chats/search`). Context is trimmed according to budgets in `config.py` when sending a request.
+- **Global memory (`global_memory`):** automatic and manual extraction of long-term facts about the user (`POST /api/memory/extract`), CRUD in settings, and injection of relevant facts across all of a user's chats.
 
-### Веб-поиск без API-ключей
-- Гибридный и точечный поиск в `backend/web_search.py`: **DuckDuckGo HTML**, **Wikipedia API** (с fallback на REST summary) и **Google News RSS**, извлечение основного текста страниц через `trafilatura`.
-- Пресеты поиска (`python_docs`, `news`, `github`) через `GET /api/search/presets`.
-- Переформулирование запроса через лёгкую модель (`ilkor-1.5-flash-lite`), защита от избыточной длины и вывод источников под ответом.
+### API-Key-Free Web Search
+- Hybrid and targeted search in `backend/web_search.py`: **DuckDuckGo HTML**, **Wikipedia API** (with REST summary fallback), and **Google News RSS**, extracting main page content via `trafilatura`.
+- Search presets (`python_docs`, `news`, `github`) via `GET /api/search/presets`.
+- Query reformulation via a lightweight model (`ilkor-1.5-flash-lite`), length protection, and source citations displayed under the response.
 
-### Файлы, анализ изображений, озвучка и фидбек
-- **Файлы:** загрузка и извлечение текста из `.py`, `.txt`, `.md`, `.json`, `.pdf`, `.docx`, `.zip` (`POST /api/files/extract`) с лимитами размера, числа вложений и защитой от zip/docx-бомб.
-- **Изображения:** анализ `.png`, `.jpg`, `.jpeg`, `.webp` (до 4 шт., до 10 МБ, проверка `MAX_IMAGE_PIXELS`) через модуль `backend/vision.py` и модель `ilkor-vision` (работает как отдельно, так и в связке с текстовыми моделями).
-- **Озвучка (TTS):** серверный синтез `POST /api/tts` на базе **gTTS** (автоопределение `ru`/`en`, MD5-кэш в памяти, очистка markdown/кода перед озвучкой) и резервный браузерный Web Speech API.
-- **Экспорт диалогов:** выгрузка в Microsoft Word (`POST /api/export/docx`).
-- **Фидбек:** оценки 👍/👎 сохраняют обезличенные записи в `dataset/feedback.jsonl` (`POST /api/feedback`).
+### Files, Image Analysis, TTS & Feedback
+- **Files:** upload and text extraction from `.py`, `.txt`, `.md`, `.json`, `.pdf`, `.docx`, `.zip` (`POST /api/files/extract`) with size/count limits and zip/docx bomb protection.
+- **Images:** analysis of `.png`, `.jpg`, `.jpeg`, `.webp` (up to 4 images, up to 10 MB, `MAX_IMAGE_PIXELS` check) via `backend/vision.py` and the `ilkor-vision` model (works standalone or paired with text models).
+- **Text-to-Speech (TTS):** server-side synthesis at `POST /api/tts` powered by **gTTS** (`ru`/`en` auto-detection, in-memory MD5 cache, markdown/code stripping before synthesis) and browser Web Speech API fallback.
+- **Chat export:** export conversations to Microsoft Word (`POST /api/export/docx`).
+- **Feedback:** 👍/👎 ratings save anonymized entries to `dataset/feedback.jsonl` (`POST /api/feedback`).
 
-### Студия диаграмм (`/charts`)
-- Визуальный конструктор таблиц/графиков и редактор Python-кода с выполнением **Matplotlib/NumPy** прямо в браузере в изолированном **Pyodide Web Worker** (`static/js/pyodide-worker.js`).
-- Сторожевой таймер выполнения (60 с) и загрузки (180 с) с автоматическим перезапуском воркера и очисткой устаревших графиков.
-- Встроенный AI-ассистент (SSE, веб-поиск, Thinking), экспорт PNG (в т.ч. HD 300 DPI) и SVG.
-- Перенос данных/графика из чата и отправка в студию презентаций (`/slides`). Проекты хранятся в `localStorage` с изоляцией по пользователю.
+### Charts Studio (`/charts`)
+- Visual table/chart builder and Python code editor running **Matplotlib/NumPy** directly in the browser inside an isolated **Pyodide Web Worker** (`static/js/pyodide-worker.js`).
+- Execution (60s) and loading (180s) watchdog timers with automatic worker restart and cleanup of stale charts.
+- Built-in AI assistant (SSE, web search, Thinking), PNG (including HD 300 DPI) and SVG export.
+- Transfer data/charts from chat and send them to Slides Studio (`/slides`). Projects are stored in `localStorage` with per-user isolation.
 
-### Студия презентаций (`/slides`)
-- Редактор широкоформатных слайдов 16:9: 24 темы (для всей колоды и на конкретный слайд), 9 макетов (`title`, `section_header`, `bullets`, `two_columns`, `kpi`, `timeline`, `quote`, `table`, `chart`), заметки докладчика и перетаскиваемые элементы.
-- AI-генерация всей колоды и улучшение текущего слайда (включая быстрые действия: сокращение, KPI, перевод, заметки докладчика) с защитой от перезаписи при переключении проекта/слайда.
-- Импорт графиков из `/charts` и экспорт в редактируемый **`.pptx`** (`POST /api/slides/export-pptx`) и **`.pdf`** (`POST /api/slides/export-pdf`).
+### Slides Studio (`/slides`)
+- Widescreen 16:9 slide editor: 24 themes (per deck or per slide), 9 layouts (`title`, `section_header`, `bullets`, `two_columns`, `kpi`, `timeline`, `quote`, `table`, `chart`), speaker notes, and draggable elements.
+- AI generation of entire decks and refinement of the current slide (including quick actions: shorten, KPI, translate, speaker notes) with overwrite protection when switching projects/slides.
+- Import charts from `/charts` and export to editable **`.pptx`** (`POST /api/slides/export-pptx`) and **`.pdf`** (`POST /api/slides/export-pdf`).
 
-### Интерфейс
-- Локализация интерфейса на 3 языка: **English (`en`)**, **Русский (`ru`)**, **ქართული (`ka`)**.
-- 7 цветовых тем на CSS-переменных: `cream`, `dark`, `light`, `midnight`, `emerald`, `nordic`, `amethyst`.
+### Interface
+- Localized into 3 languages: **English (`en`)**, **Russian (`ru`)**, **Georgian (`ka`)**.
+- 7 color themes using CSS variables: `cream`, `dark`, `light`, `midnight`, `emerald`, `nordic`, `amethyst`.
 
-## В планах
+## Roadmap
 
-- **`ilkor-ultra` (`Ilkor AI 1.0 Ultra`)** — описана в метаданных `config.py` как `coming_soon` (недоступна).
-- **Генерация изображений через ComfyUI** — эндпоинты `/api/images/status` и `/api/images/generate` в `backend/routes/extensions.py` сейчас возвращают заглушку (`501`).
-- **Автоматическая серверная генерация `.pptx` по одному запросу** — `/api/presentations/generate` в `backend/routes/extensions.py` остаётся заглушкой; рабочий экспорт готовых слайдов выполняется через `/api/slides/export-pptx` и `/api/slides/export-pdf`.
+- **`ilkor-ultra` (`Ilkor AI 1.0 Ultra`)** — listed in `config.py` metadata as `coming_soon` (unavailable).
+- **Image generation via ComfyUI** — `/api/images/status` and `/api/images/generate` in `backend/routes/extensions.py` currently return a stub (`501`).
+- **One-prompt server-side `.pptx` generation** — `/api/presentations/generate` in `backend/routes/extensions.py` remains a stub; working slide export is handled via `/api/slides/export-pptx` and `/api/slides/export-pdf`.
