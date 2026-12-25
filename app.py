@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import html as _html
 import logging
 import re
 import sys
@@ -19,7 +20,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import config
 from backend.auth import auth_http_error, get_session_user_raw
-from backend.database import has_any_users, init_db
+from backend.database import get_shared_chat_by_share_id, has_any_users, init_db
 from backend.pptx_builder import build_pdf_bytes, build_pptx_bytes, safe_pdf_filename, safe_pptx_filename
 from backend.routes import auth, chat, chats, export, extensions, files_feedback, folders, memory, system_tts
 from config import SERVER_HOST, SERVER_PORT, SESSION_COOKIE_NAME, get_db_path, get_db_target
@@ -281,6 +282,257 @@ app.include_router(system_tts.router)
 app.include_router(extensions.router)
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+_FENCED_CODE_BLOCK_RE = re.compile(r"```([A-Za-z0-9_+\-.#]*)\r?\n([\s\S]*?)```")
+_INLINE_CODE_SPAN_RE = re.compile(r"`([^`\n]+)`")
+_MD_SAFE_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^\s)]+)\)")
+_MD_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+_MD_ITALIC_RE = re.compile(r"(?<!\*)\*([^*\n]+)\*(?!\*)")
+
+
+def _render_safe_inline_markdown(escaped_line: str) -> str:
+    """Форматирует уже HTML-экранированную строку: inline-код, безопасные http(s) ссылки, жирный/курсив."""
+    code_tokens: list[str] = []
+
+    def _stash_code(match: re.Match[str]) -> str:
+        idx = len(code_tokens)
+        code_tokens.append(f"<code>{match.group(1)}</code>")
+        return f"\x00CODE{idx}\x00"
+
+    text = _INLINE_CODE_SPAN_RE.sub(_stash_code, escaped_line)
+    text = _MD_SAFE_LINK_RE.sub(
+        lambda m: (
+            f'<a href="{m.group(2)}" target="_blank" rel="noopener noreferrer">{m.group(1)}</a>'
+        ),
+        text,
+    )
+    text = _MD_BOLD_RE.sub(r"<strong>\1</strong>", text)
+    text = _MD_ITALIC_RE.sub(r"<em>\1</em>", text)
+    for idx, snippet in enumerate(code_tokens):
+        text = text.replace(f"\x00CODE{idx}\x00", snippet)
+    return text
+
+
+def _render_safe_shared_markdown(raw_text: str) -> str:
+    """XSS-безопасно рендерит Markdown/код сообщения в HTML (с полным html.escape всего ввода)."""
+    source = str(raw_text or "")
+    if not source.strip():
+        return ""
+
+    blocks: list[str] = []
+
+    def _render_text_chunk(chunk: str) -> str:
+        out: list[str] = []
+        in_ul = False
+        in_ol = False
+
+        def _close_lists() -> None:
+            nonlocal in_ul, in_ol
+            if in_ul:
+                out.append("</ul>")
+                in_ul = False
+            if in_ol:
+                out.append("</ol>")
+                in_ol = False
+
+        for raw_line in chunk.splitlines():
+            stripped = raw_line.strip()
+            if not stripped:
+                _close_lists()
+                continue
+            heading_m = re.match(r"^(#{1,3})\s+(.+)$", stripped)
+            if heading_m:
+                _close_lists()
+                level = min(3, len(heading_m.group(1)))
+                body = _render_safe_inline_markdown(_html.escape(heading_m.group(2), quote=True))
+                out.append(f"<h{level + 1}>{body}</h{level + 1}>")
+                continue
+            ul_m = re.match(r"^[-*+]\s+(.+)$", stripped)
+            if ul_m:
+                if in_ol:
+                    out.append("</ol>")
+                    in_ol = False
+                if not in_ul:
+                    out.append("<ul>")
+                    in_ul = True
+                body = _render_safe_inline_markdown(_html.escape(ul_m.group(1), quote=True))
+                out.append(f"<li>{body}</li>")
+                continue
+            ol_m = re.match(r"^\d+\.\s+(.+)$", stripped)
+            if ol_m:
+                if in_ul:
+                    out.append("</ul>")
+                    in_ul = False
+                if not in_ol:
+                    out.append("<ol>")
+                    in_ol = True
+                body = _render_safe_inline_markdown(_html.escape(ol_m.group(1), quote=True))
+                out.append(f"<li>{body}</li>")
+                continue
+            _close_lists()
+            body = _render_safe_inline_markdown(_html.escape(stripped, quote=True))
+            out.append(f"<p>{body}</p>")
+
+        _close_lists()
+        return "\n".join(out)
+
+    last_end = 0
+    for match in _FENCED_CODE_BLOCK_RE.finditer(source):
+        before = source[last_end : match.start()]
+        if before.strip():
+            blocks.append(_render_text_chunk(before))
+        lang_raw = (match.group(1) or "").strip()
+        lang_escaped = _html.escape(lang_raw, quote=True)
+        code_escaped = _html.escape(match.group(2), quote=True)
+        lang_header = f'<div class="shared-code-lang">{lang_escaped}</div>' if lang_escaped else ""
+        blocks.append(
+            f'<div class="shared-code-block">{lang_header}<pre><code>{code_escaped}</code></pre></div>'
+        )
+        last_end = match.end()
+
+    tail = source[last_end:]
+    if tail.strip():
+        blocks.append(_render_text_chunk(tail))
+
+    return "\n".join(blocks)
+
+
+def _render_shared_conversation_html(shared_chat: dict) -> str:
+    """Собирает лёгкую публичную read-only HTML-страницу в стиле Ilkor AI."""
+    css_ver = (STATIC_DIR / "css" / "style.css").stat().st_mtime_ns
+    i18n_ver = (STATIC_DIR / "js" / "i18n.js").stat().st_mtime_ns
+    safe_title = _html.escape(str(shared_chat.get("title") or "Ilkor AI"), quote=True)
+
+    messages_html_parts: list[str] = []
+    messages = shared_chat.get("messages") or []
+    for msg in messages:
+        role = str(msg.get("role") or "assistant")
+        is_user = role == "user"
+        role_class = "shared-msg-user" if is_user else "shared-msg-assistant"
+        role_i18n = "share.role_user" if is_user else "share.role_assistant"
+        role_default = "User" if is_user else "Ilkor AI"
+        model_name = _html.escape(str(msg.get("model_name") or ""), quote=True)
+        model_badge = (
+            f'<span class="shared-msg-model">{model_name}</span>'
+            if (not is_user and model_name)
+            else ""
+        )
+        body_html = _render_safe_shared_markdown(str(msg.get("content") or ""))
+
+        sources_html = ""
+        sources = msg.get("sources") or []
+        if not is_user and sources:
+            src_links: list[str] = []
+            for idx, src in enumerate(sources, start=1):
+                s_url = _html.escape(str(src.get("url") or ""), quote=True)
+                s_title = _html.escape(str(src.get("title") or s_url), quote=True)
+                s_domain = _html.escape(str(src.get("domain") or ""), quote=True)
+                domain_span = f'<span class="shared-source-domain">{s_domain}</span>' if s_domain else ""
+                src_links.append(
+                    f'<a class="shared-source-chip" href="{s_url}" target="_blank" rel="noopener noreferrer">'
+                    f'<span class="shared-source-idx">{idx}</span>'
+                    f'<span class="shared-source-title">{s_title}</span>'
+                    f"{domain_span}"
+                    f"</a>"
+                )
+            sources_html = (
+                '<div class="shared-sources">'
+                '<div class="shared-sources-title" data-i18n="share.sources_title">Sources</div>'
+                f'<div class="shared-sources-list">{"".join(src_links)}</div>'
+                "</div>"
+            )
+
+        messages_html_parts.append(
+            f'<article class="shared-msg {role_class}">'
+            '<div class="shared-msg-head">'
+            f'<span class="shared-msg-role" data-i18n="{role_i18n}">{role_default}</span>'
+            f"{model_badge}"
+            "</div>"
+            f'<div class="shared-msg-body">{body_html}</div>'
+            f"{sources_html}"
+            "</article>"
+        )
+
+    if not messages_html_parts:
+        messages_html_parts.append(
+            '<div class="shared-empty" data-i18n="share.empty_chat">This shared conversation has no messages yet.</div>'
+        )
+
+    messages_block = "\n".join(messages_html_parts)
+    return f"""<!DOCTYPE html>
+<html lang="en" data-theme="cream">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{safe_title} — Ilkor AI</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet"
+  />
+  <script>
+    (function () {{
+      try {{
+        var validThemes = {{ cream: 1, light: 1, dark: 1, midnight: 1, emerald: 1, nordic: 1, amethyst: 1 }};
+        var savedTheme =
+          localStorage.getItem("ilkor_theme") ||
+          localStorage.getItem("ilkor_ai_theme_v1") ||
+          "cream";
+        if (!validThemes[savedTheme]) savedTheme = "cream";
+        document.documentElement.setAttribute("data-theme", savedTheme);
+        var savedLang = localStorage.getItem("ilkor_lang");
+        document.documentElement.lang =
+          savedLang === "ru" || savedLang === "ka" ? savedLang : "en";
+      }} catch (e) {{
+        document.documentElement.setAttribute("data-theme", "cream");
+      }}
+    }})();
+  </script>
+  <link rel="stylesheet" href="/static/css/style.css?v={css_ver}" />
+</head>
+<body class="shared-page">
+  <header class="shared-header">
+    <div class="shared-header-inner">
+      <a href="/" class="shared-brand">
+        <span class="brand-logo" aria-hidden="true">I</span>
+        <span class="brand-title">Ilkor AI</span>
+      </a>
+      <span class="shared-readonly-badge" data-i18n="share.readonly_badge">Read-only shared chat</span>
+      <a href="/" class="shared-open-btn" data-i18n="share.open_portal">Open Ilkor AI</a>
+    </div>
+  </header>
+
+  <main class="shared-main">
+    <h1 class="shared-title">{safe_title}</h1>
+    <section class="shared-thread" aria-label="{safe_title}">
+      {messages_block}
+    </section>
+  </main>
+
+  <script src="/static/js/i18n.js?v={i18n_ver}"></script>
+  <script>
+    (function () {{
+      if (typeof window.applyTranslations === "function") {{
+        window.applyTranslations(document);
+      }}
+    }})();
+  </script>
+</body>
+</html>"""
+
+
+@app.get("/s/{share_id}", include_in_schema=False)
+async def serve_shared_conversation(share_id: str, request: Request) -> HTMLResponse:
+    """Публичная read-only страница расшаренного диалога без требования авторизации."""
+    db_path = getattr(request.app.state, "db_path", None) or get_db_target()
+    shared_chat = await asyncio.to_thread(get_shared_chat_by_share_id, share_id, db_path)
+    if shared_chat is None:
+        return _render_not_found_html_response()
+    rendered = _render_shared_conversation_html(shared_chat)
+    return HTMLResponse(content=rendered, headers=_INDEX_SECURITY_HEADERS)
 
 
 @app.get("/", include_in_schema=False)

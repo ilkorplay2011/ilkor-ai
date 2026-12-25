@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import sqlite3
 import uuid
 from pathlib import Path
@@ -330,8 +331,6 @@ def delete_folder(
             return cursor.rowcount > 0
     finally:
         conn.close()
-
-
 def get_chat_folder_system_prompt(
     chat_id: str,
     user_id: int,
@@ -370,6 +369,9 @@ def list_chats(user_id: int, db_path: Path | None = None) -> list[dict]:
                 c.title,
                 c.is_pinned,
                 c.folder_id,
+                c.share_id,
+                c.is_shared,
+                c.shared_at,
                 c.created_at,
                 c.updated_at,
                 COUNT(m.id) AS message_count
@@ -387,6 +389,9 @@ def list_chats(user_id: int, db_path: Path | None = None) -> list[dict]:
                 "title": row["title"],
                 "is_pinned": bool(row["is_pinned"]),
                 "folder_id": row["folder_id"],
+                "share_id": row["share_id"],
+                "is_shared": bool(row["is_shared"]),
+                "shared_at": row["shared_at"],
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
                 "message_count": int(row["message_count"]),
@@ -591,7 +596,11 @@ def get_chat(
     conn = _connect(db_path)
     try:
         chat_row = conn.execute(
-            "SELECT id, title, is_pinned, folder_id, created_at, updated_at FROM chats WHERE id = ? AND user_id = ?;",
+            """
+            SELECT id, title, is_pinned, folder_id, share_id, is_shared, shared_at, created_at, updated_at
+            FROM chats
+            WHERE id = ? AND user_id = ?;
+            """,
             (chat_id, user_id),
         ).fetchone()
         if chat_row is None:
@@ -612,6 +621,9 @@ def get_chat(
             "title": chat_row["title"],
             "is_pinned": bool(chat_row["is_pinned"]),
             "folder_id": chat_row["folder_id"],
+            "share_id": chat_row["share_id"],
+            "is_shared": bool(chat_row["is_shared"]),
+            "shared_at": chat_row["shared_at"],
             "created_at": chat_row["created_at"],
             "updated_at": chat_row["updated_at"],
             "messages": [_row_to_message(row) for row in msg_rows],
@@ -762,6 +774,172 @@ def delete_chat(
                 (chat_id, user_id),
             )
             return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def enable_chat_share(
+    chat_id: str,
+    user_id: int,
+    db_path: Path | str | None = None,
+) -> dict | None:
+    """Включает публичный доступ к чату по короткой ссылке (только для владельца)."""
+    conn = _connect(db_path)
+    try:
+        with _immediate_tx(conn):
+            row = conn.execute(
+                "SELECT id, share_id, is_shared, shared_at FROM chats WHERE id = ? AND user_id = ?;",
+                (chat_id, user_id),
+            ).fetchone()
+            if row is None:
+                return None
+
+            existing_share_id = str(row["share_id"] or "").strip()
+            if existing_share_id and bool(row["is_shared"]):
+                return {
+                    "chat_id": row["id"],
+                    "share_id": existing_share_id,
+                    "is_shared": True,
+                    "shared_at": row["shared_at"],
+                    "url": f"/s/{existing_share_id}",
+                }
+
+            now = _utc_now_iso()
+            new_share_id = ""
+            for _ in range(5):
+                candidate = secrets.token_urlsafe(8)
+                conflict = conn.execute(
+                    "SELECT 1 FROM chats WHERE share_id = ?;",
+                    (candidate,),
+                ).fetchone()
+                if conflict is None:
+                    new_share_id = candidate
+                    break
+            if not new_share_id:
+                new_share_id = secrets.token_urlsafe(12)
+
+            conn.execute(
+                """
+                UPDATE chats
+                SET share_id = ?, is_shared = 1, shared_at = ?
+                WHERE id = ? AND user_id = ?;
+                """,
+                (new_share_id, now, chat_id, user_id),
+            )
+            return {
+                "chat_id": row["id"],
+                "share_id": new_share_id,
+                "is_shared": True,
+                "shared_at": now,
+                "url": f"/s/{new_share_id}",
+            }
+    finally:
+        conn.close()
+
+
+def disable_chat_share(
+    chat_id: str,
+    user_id: int,
+    db_path: Path | str | None = None,
+) -> bool:
+    """Отключает публичный доступ к чату и аннулирует ссылку (только для владельца)."""
+    conn = _connect(db_path)
+    try:
+        with _immediate_tx(conn):
+            cursor = conn.execute(
+                """
+                UPDATE chats
+                SET is_shared = 0, share_id = NULL, shared_at = NULL
+                WHERE id = ? AND user_id = ?;
+                """,
+                (chat_id, user_id),
+            )
+            return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def get_shared_chat_by_share_id(
+    share_id: str,
+    db_path: Path | str | None = None,
+) -> dict | None:
+    """Возвращает публичную read-only проекцию расшаренного чата без приватных данных пользователя."""
+    clean_share_id = str(share_id or "").strip()
+    if not clean_share_id or len(clean_share_id) > 64:
+        return None
+    conn = _connect(db_path)
+    try:
+        chat_row = conn.execute(
+            """
+            SELECT id, title, share_id, shared_at, created_at, updated_at
+            FROM chats
+            WHERE share_id = ? AND is_shared = 1;
+            """,
+            (clean_share_id,),
+        ).fetchone()
+        if chat_row is None:
+            return None
+
+        msg_rows = conn.execute(
+            """
+            SELECT id, role, content, model_meta, sources, created_at
+            FROM messages
+            WHERE chat_id = ? AND role IN ('user', 'assistant')
+            ORDER BY id ASC;
+            """,
+            (chat_row["id"],),
+        ).fetchall()
+
+        public_messages: list[dict] = []
+        for row in msg_rows:
+            role = str(row["role"] or "")
+            raw_content = str(row["content"] or "")
+            content = (
+                _strip_history_think_blocks(raw_content)
+                if role == "assistant"
+                else raw_content
+            )
+            raw_sources = _deserialize_json(row["sources"], [])
+            safe_sources: list[dict] = []
+            if isinstance(raw_sources, list):
+                for src in raw_sources:
+                    if not isinstance(src, dict):
+                        continue
+                    url = str(src.get("url") or "").strip()
+                    if not url.lower().startswith(("http://", "https://")):
+                        continue
+                    safe_sources.append(
+                        {
+                            "title": str(src.get("title") or url)[:180],
+                            "url": url,
+                            "domain": str(src.get("domain") or "")[:120],
+                        }
+                    )
+            model_meta = normalize_legacy_model_meta(_deserialize_json(row["model_meta"], None))
+            model_name = (
+                str(model_meta.get("name") or "")
+                if isinstance(model_meta, dict)
+                else ""
+            )
+            public_messages.append(
+                {
+                    "id": int(row["id"]),
+                    "role": role,
+                    "content": content,
+                    "model_name": model_name,
+                    "sources": safe_sources,
+                    "created_at": row["created_at"],
+                }
+            )
+
+        return {
+            "share_id": chat_row["share_id"],
+            "title": chat_row["title"],
+            "shared_at": chat_row["shared_at"],
+            "created_at": chat_row["created_at"],
+            "updated_at": chat_row["updated_at"],
+            "messages": public_messages,
+        }
     finally:
         conn.close()
 

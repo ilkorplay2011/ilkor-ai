@@ -401,6 +401,8 @@
     isPreparingSend: false,
     isDictating: false,
     speechRecognition: null,
+    pendingVoiceInput: false,
+    lastInputWasVoice: false,
     bgPollTimer: null,
     isPollingWorkspace: false,
     lastBgStatusKey: "",
@@ -449,6 +451,8 @@
     exitIncognitoBtn: document.getElementById("exit-incognito-btn"),
     chatList: document.getElementById("chat-list"),
     activeChatTitle: document.getElementById("active-chat-title"),
+    shareChatBtn: document.getElementById("share-chat-btn"),
+    unshareChatBtn: document.getElementById("unshare-chat-btn"),
     exportMenu: document.getElementById("export-menu"),
     exportMenuTrigger: document.getElementById("export-menu-trigger"),
     exportMenuPopover: document.getElementById("export-menu-popover"),
@@ -6653,8 +6657,85 @@
     return row;
   }
 
+  function syncShareButtonsUI() {
+    if (!el.shareChatBtn) return;
+    const canShare = Boolean(!state.isIncognito && state.activeChat && state.activeChatId);
+    const isShared = Boolean(canShare && state.activeChat.is_shared && state.activeChat.share_id);
+    el.shareChatBtn.classList.toggle("is-shared", isShared);
+    el.shareChatBtn.disabled = !canShare;
+    if (el.unshareChatBtn) {
+      el.unshareChatBtn.classList.toggle("hidden", !isShared);
+    }
+  }
+
+  async function shareActiveConversation() {
+    if (!state.user) {
+      openAuthModal(state.hasUsers ? "login" : "register");
+      return;
+    }
+    if (state.isIncognito) {
+      showToast(tr("share.incognito_unsupported"));
+      return;
+    }
+    if (!state.activeChatId || !state.activeChat) {
+      showToast(tr("share.no_chat"));
+      return;
+    }
+    try {
+      const data = await apiJson(
+        `/api/conversations/${encodeURIComponent(state.activeChatId)}/share`,
+        { method: "POST" }
+      );
+      state.activeChat.share_id = data.share_id;
+      state.activeChat.is_shared = true;
+      state.activeChat.shared_at = data.shared_at || null;
+      const listItem = state.chats.find((c) => c.id === state.activeChatId);
+      if (listItem) {
+        listItem.share_id = data.share_id;
+        listItem.is_shared = true;
+        listItem.shared_at = data.shared_at || null;
+      }
+      syncShareButtonsUI();
+      const fullUrl = `${window.location.origin}${data.url}`;
+      try {
+        await navigator.clipboard.writeText(fullUrl);
+        showToast(tr("share.link_copied"));
+      } catch {
+        showToast(tr("share.link_copy_failed"));
+      }
+    } catch (err) {
+      showToast((err && err.message) || tr("share.err_failed"));
+    }
+  }
+
+  async function unshareActiveConversation() {
+    if (!state.user || state.isIncognito || !state.activeChatId || !state.activeChat) {
+      return;
+    }
+    try {
+      await apiJson(
+        `/api/conversations/${encodeURIComponent(state.activeChatId)}/share`,
+        { method: "DELETE" }
+      );
+      state.activeChat.share_id = null;
+      state.activeChat.is_shared = false;
+      state.activeChat.shared_at = null;
+      const listItem = state.chats.find((c) => c.id === state.activeChatId);
+      if (listItem) {
+        listItem.share_id = null;
+        listItem.is_shared = false;
+        listItem.shared_at = null;
+      }
+      syncShareButtonsUI();
+      showToast(tr("share.link_revoked"));
+    } catch (err) {
+      showToast((err && err.message) || tr("share.err_failed"));
+    }
+  }
+
   function renderActiveChat() {
     renderIncognitoUI();
+    syncShareButtonsUI();
 
     if (state.isIncognito) {
       el.activeChatTitle.textContent = tr("incognito.title");
@@ -7598,13 +7679,25 @@
         if (existingBar) existingBar.remove();
         const speechKey = `msg_${assistantMsg.id || `${Date.now()}_${targetMessagesList.length}`}`;
         bubbleEl.appendChild(buildAssistantActionsBar(assistantMsg, speechKey, contentEl));
+
+        if (state.lastInputWasVoice) {
+          state.lastInputWasVoice = false;
+          if (!assistantMsg.streamInterrupted && !assistantMsg.error) {
+            const cleanSpeakText = extractCleanCopyText(assistantMsg.content);
+            if (cleanSpeakText && cleanSpeakText.trim()) {
+              speakText(cleanSpeakText, speechKey, { allowEmptyFallback: false });
+            }
+          }
+        }
+      } else if (state.lastInputWasVoice) {
+        state.lastInputWasVoice = false;
       }
 
       scrollToBottom(false);
     }
   }
 
-  async function sendMessage(rawText) {
+  async function sendMessage(rawText, options = {}) {
     if (!state.user) {
       openAuthModal(state.hasUsers ? "login" : "register");
       return;
@@ -7615,6 +7708,11 @@
     if (!typedText && attachmentsSnapshot.length === 0) return;
 
     if (state.isPreparingSend) return;
+    const isVoiceSubmission = Boolean(
+      (options && options.fromVoice) || state.pendingVoiceInput
+    );
+    state.lastInputWasVoice = isVoiceSubmission;
+    state.pendingVoiceInput = false;
     state.isPreparingSend = true;
     if (state.isStreaming || state.abortController) {
       stopGeneration();
@@ -7972,6 +8070,7 @@
       if (transcript && el.chatInput) {
         const current = el.chatInput.value.trim();
         el.chatInput.value = current ? `${current} ${transcript}` : transcript;
+        state.pendingVoiceInput = true;
         autoResizeTextarea();
         el.chatInput.focus();
       }
@@ -8517,6 +8616,12 @@
 
   function bindEvents() {
     el.newChatBtn.addEventListener("click", () => createNewChat(true));
+    if (el.shareChatBtn) {
+      el.shareChatBtn.addEventListener("click", shareActiveConversation);
+    }
+    if (el.unshareChatBtn) {
+      el.unshareChatBtn.addEventListener("click", unshareActiveConversation);
+    }
     if (el.exportMenuTrigger) {
       el.exportMenuTrigger.addEventListener("click", toggleExportMenu);
     }
@@ -8795,6 +8900,11 @@
         }
         handleFilesSelected(pastedImages);
       }
+    });
+
+    el.chatInput.addEventListener("input", () => {
+      state.pendingVoiceInput = false;
+      autoResizeTextarea();
     });
 
     el.chatInput.addEventListener("keydown", (event) => {

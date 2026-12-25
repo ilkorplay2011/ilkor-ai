@@ -485,9 +485,23 @@ def _init_pg_db(conn: _PgConnectionWrapper) -> None:
                 title TEXT NOT NULL DEFAULT 'Новый чат',
                 is_pinned INTEGER NOT NULL DEFAULT 0,
                 folder_id TEXT REFERENCES chat_folders(id) ON DELETE SET NULL,
+                share_id TEXT,
+                is_shared INTEGER NOT NULL DEFAULT 0,
+                shared_at TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
+            """
+        )
+        conn.execute("ALTER TABLE chats ADD COLUMN IF NOT EXISTS share_id TEXT;")
+        conn.execute(
+            "ALTER TABLE chats ADD COLUMN IF NOT EXISTS is_shared INTEGER NOT NULL DEFAULT 0;"
+        )
+        conn.execute("ALTER TABLE chats ADD COLUMN IF NOT EXISTS shared_at TEXT;")
+        conn.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_chats_share_id
+            ON chats(share_id) WHERE share_id IS NOT NULL;
             """
         )
         conn.execute(
@@ -763,6 +777,9 @@ def init_db(db_path: Path | str | None = None) -> Path | str:
                     title TEXT NOT NULL DEFAULT 'Новый чат',
                     is_pinned INTEGER NOT NULL DEFAULT 0,
                     folder_id TEXT REFERENCES chat_folders(id) ON DELETE SET NULL,
+                    share_id TEXT,
+                    is_shared INTEGER NOT NULL DEFAULT 0,
+                    shared_at TEXT,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -801,6 +818,20 @@ def init_db(db_path: Path | str | None = None) -> Path | str:
                 conn.execute(
                     "ALTER TABLE chats ADD COLUMN folder_id TEXT REFERENCES chat_folders(id) ON DELETE SET NULL;"
                 )
+            if "share_id" not in chat_cols:
+                conn.execute("ALTER TABLE chats ADD COLUMN share_id TEXT;")
+            if "is_shared" not in chat_cols:
+                conn.execute(
+                    "ALTER TABLE chats ADD COLUMN is_shared INTEGER NOT NULL DEFAULT 0;"
+                )
+            if "shared_at" not in chat_cols:
+                conn.execute("ALTER TABLE chats ADD COLUMN shared_at TEXT;")
+            conn.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_chats_share_id
+                ON chats(share_id) WHERE share_id IS NOT NULL;
+                """
+            )
             conn.execute(
                 """
                 CREATE INDEX IF NOT EXISTS idx_chats_user_id

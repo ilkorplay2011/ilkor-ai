@@ -12,6 +12,8 @@ from backend.database import (
     _UNSET,
     create_chat,
     delete_chat,
+    disable_chat_share,
+    enable_chat_share,
     get_chat,
     list_chats,
     search_chats,
@@ -173,6 +175,43 @@ async def remove_chat(
     if not deleted:
         raise HTTPException(status_code=404, detail="Чат не найден.")
     return {"deleted": True, "id": chat_id}
+
+
+@router.post("/conversations/{chat_id}/share")
+async def share_conversation(
+    chat_id: str,
+    request: Request,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    """Включает публичный доступ по короткой ссылке /s/<share_id> для диалога владельца."""
+    db_path = request.app.state.db_path
+    result = await asyncio.to_thread(enable_chat_share, chat_id, user["id"], db_path)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Чат не найден.")
+    return {
+        "share_id": result["share_id"],
+        "url": result["url"],
+        "is_shared": True,
+        "shared_at": result["shared_at"],
+    }
+
+
+@router.delete("/conversations/{chat_id}/share")
+async def unshare_conversation(
+    chat_id: str,
+    request: Request,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    """Отключает публичный доступ к диалогу и аннулирует его ссылку (только владельцу)."""
+    db_path = request.app.state.db_path
+    revoked = await asyncio.to_thread(disable_chat_share, chat_id, user["id"], db_path)
+    if not revoked:
+        raise HTTPException(status_code=404, detail="Чат не найден.")
+    return {
+        "shared": False,
+        "is_shared": False,
+        "chat_id": chat_id,
+    }
 
 
 @router.get("/search/presets")

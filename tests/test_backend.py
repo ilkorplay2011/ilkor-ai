@@ -10841,6 +10841,117 @@ console.log(JSON.stringify({
             self.assertIsInstance(app.state.ollama_semaphore, asyncio.Semaphore)
             self.assertIsInstance(app.state.memory_extract_semaphore, asyncio.Semaphore)
 
+    def test_public_conversation_sharing_permissions_xss_and_revocation(self) -> None:
+        from backend.database import add_memory_fact, add_message
+
+        with TestClient(app) as client:
+            owner = self._register(client, "share_owner")
+            stranger = self._register(client, "share_stranger")
+            owner_h = self._auth_headers(owner["token"])
+            stranger_h = self._auth_headers(stranger["token"])
+
+            # Создаём приватную память владельца — она не должна утечь в публичную страницу
+            add_memory_fact(
+                owner["user"]["id"],
+                "Секретный факт памяти владельца: пароль от сейфа 9999",
+                "general",
+                None,
+                self._db_path,
+            )
+
+            chat = client.post(
+                "/api/chats",
+                json={"title": "Публичный <script>alert('t')</script> диалог"},
+                headers=owner_h,
+            ).json()
+            chat_id = chat["id"]
+
+            add_message(
+                chat_id,
+                "user",
+                "Покажи пример кода <img src=x onerror=alert(1)>",
+                None,
+                None,
+                None,
+                None,
+                None,
+                self._db_path,
+            )
+            add_message(
+                chat_id,
+                "assistant",
+                "<think>Скрытые размышления</think>Вот **ответ** с кодом:\n```python\nprint('<script>x</script>')\n```",
+                {"model": "ilkor-flash", "name": "Ilkor AI 1.5 Flash"},
+                [
+                    {
+                        "title": "Python Docs",
+                        "url": "https://docs.python.org/3/",
+                        "domain": "docs.python.org",
+                    },
+                    {
+                        "title": "Evil JS Link",
+                        "url": "javascript:alert(1)",
+                        "domain": "evil",
+                    },
+                ],
+                None,
+                None,
+                None,
+                self._db_path,
+            )
+
+            # Без авторизации создавать/отключать ссылку нельзя (401)
+            client.cookies.clear()
+            self.assertEqual(client.post(f"/api/conversations/{chat_id}/share").status_code, 401)
+            self.assertEqual(client.delete(f"/api/conversations/{chat_id}/share").status_code, 401)
+
+            # Чужой пользователь не может расшарить или отозвать чужой диалог (404)
+            self.assertEqual(
+                client.post(f"/api/conversations/{chat_id}/share", headers=stranger_h).status_code,
+                404,
+            )
+            self.assertEqual(
+                client.delete(f"/api/conversations/{chat_id}/share", headers=stranger_h).status_code,
+                404,
+            )
+
+            # Владелец включает шаринг; повторный POST возвращает ту же самую ссылку
+            share_res1 = client.post(f"/api/conversations/{chat_id}/share", headers=owner_h)
+            self.assertEqual(share_res1.status_code, 200)
+            share_data = share_res1.json()
+            share_id = share_data["share_id"]
+            self.assertTrue(share_id)
+            self.assertEqual(share_data["url"], f"/s/{share_id}")
+            self.assertTrue(share_data["is_shared"])
+
+            share_res2 = client.post(f"/api/conversations/{chat_id}/share", headers=owner_h)
+            self.assertEqual(share_res2.status_code, 200)
+            self.assertEqual(share_res2.json()["share_id"], share_id)
+
+            # Публичный GET /s/<share_id> работает без авторизации и безопасно экранирует HTML/XSS
+            client.cookies.clear()
+            pub_res = client.get(f"/s/{share_id}")
+            self.assertEqual(pub_res.status_code, 200)
+            html_body = pub_res.text
+            self.assertIn("shared-page", html_body)
+            self.assertIn("<strong>ответ</strong>", html_body)
+            self.assertIn("https://docs.python.org/3/", html_body)
+            self.assertIn("&lt;script&gt;alert(", html_body)
+            self.assertNotIn("<script>alert('t')</script>", html_body)
+            self.assertNotIn("<img src=x onerror=alert(1)>", html_body)
+            self.assertNotIn("javascript:alert(1)", html_body)
+            self.assertNotIn("Секретный факт памяти владельца", html_body)
+            self.assertNotIn("Скрытые размышления", html_body)
+
+            # Несуществующий share_id -> 404
+            self.assertEqual(client.get("/s/nonexistent-share-id").status_code, 404)
+
+            # Владелец отключает шаринг -> GET /s/<share_id> возвращает 404
+            del_res = client.delete(f"/api/conversations/{chat_id}/share", headers=owner_h)
+            self.assertEqual(del_res.status_code, 200)
+            self.assertFalse(del_res.json()["is_shared"])
+            self.assertEqual(client.get(f"/s/{share_id}").status_code, 404)
+
 
 class FrontendStaticTests(unittest.TestCase):
     ROOT = Path(__file__).resolve().parent.parent
