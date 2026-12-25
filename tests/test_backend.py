@@ -1688,7 +1688,29 @@ console.log(JSON.stringify({
         self.assertEqual(format_tts_rate(1.25), "+25%")
         self.assertEqual(format_tts_rate(0.85), "-15%")
 
+        captured_edge_calls: list[tuple[str, str, str]] = []
         captured_gtts_calls: list[tuple[str, str]] = []
+
+        class _FakeEdgeCommunicate:
+            def __init__(self, text: str, voice: str = "", *, rate: str = "+0%", **_kwargs) -> None:
+                captured_edge_calls.append((text, voice, rate))
+                self._text = text
+                self._voice = voice
+                self._rate = rate
+
+            async def stream(self):
+                yield {
+                    "type": "audio",
+                    "data": f"FAKE_EDGE_{self._voice}_{self._rate}:{self._text[:16]}".encode("utf-8"),
+                }
+
+        class _FailingEdgeCommunicate:
+            def __init__(self, *_args, **_kwargs) -> None:
+                pass
+
+            async def stream(self):
+                raise ConnectionError("Edge TTS temporarily unavailable")
+                yield  # pragma: no cover
 
         class _FakeGTTS:
             def __init__(self, text: str, lang: str = "en", **_kwargs) -> None:
@@ -1704,7 +1726,11 @@ console.log(JSON.stringify({
             headers = self._auth_headers(user["token"])
 
             tts_stdout = io.StringIO()
-            with patch("gtts.gTTS", _FakeGTTS), patch("sys.stdout", tts_stdout):
+            with (
+                patch("edge_tts.Communicate", _FakeEdgeCommunicate),
+                patch("gtts.gTTS", _FakeGTTS),
+                patch("sys.stdout", tts_stdout),
+            ):
                 ru_res = client.post(
                     "/api/tts",
                     json={
@@ -1714,10 +1740,11 @@ console.log(JSON.stringify({
                 )
                 self.assertEqual(ru_res.status_code, 200)
                 self.assertEqual(ru_res.headers.get("content-type"), "audio/mpeg")
-                self.assertEqual(ru_res.headers.get("x-tts-engine"), "gtts:ru")
+                self.assertEqual(ru_res.headers.get("x-tts-engine"), "edge-tts")
+                self.assertEqual(ru_res.headers.get("x-tts-voice"), "ru-RU-DmitryNeural")
                 self.assertEqual(ru_res.headers.get("x-tts-cache"), "MISS")
 
-                # Повторный запрос того же текста должен мгновенно отдаваться из MD5-кэша
+                # Повторный запрос того же текста/голоса/скорости отдаётся из кэша
                 ru_cached_res = client.post(
                     "/api/tts",
                     json={
@@ -1729,13 +1756,31 @@ console.log(JSON.stringify({
                 self.assertEqual(ru_cached_res.headers.get("x-tts-cache"), "HIT")
                 self.assertEqual(ru_cached_res.content, ru_res.content)
 
+                # Смена голоса (Светлана) и скорости (1.25x) должна пробивать кэш и генерировать новое аудио
+                ru_svetlana_res = client.post(
+                    "/api/tts",
+                    json={
+                        "text": "# План\n**Готово**: смотри [ссылку](https://example.com)\n```js\nalert(1)\n```",
+                        "voice": "ru-RU-SvetlanaNeural",
+                        "rate": 1.25,
+                    },
+                    headers=headers,
+                )
+                self.assertEqual(ru_svetlana_res.status_code, 200)
+                self.assertEqual(ru_svetlana_res.headers.get("x-tts-engine"), "edge-tts")
+                self.assertEqual(ru_svetlana_res.headers.get("x-tts-voice"), "ru-RU-SvetlanaNeural")
+                self.assertEqual(ru_svetlana_res.headers.get("x-tts-rate"), "+25%")
+                self.assertEqual(ru_svetlana_res.headers.get("x-tts-cache"), "MISS")
+                self.assertNotEqual(ru_svetlana_res.content, ru_res.content)
+
                 en_res = client.post(
                     "/api/tts",
                     json={"text": "Hello **world** from `Ilkor AI`!"},
                     headers=headers,
                 )
                 self.assertEqual(en_res.status_code, 200)
-                self.assertEqual(en_res.headers.get("x-tts-engine"), "gtts:en")
+                self.assertEqual(en_res.headers.get("x-tts-engine"), "edge-tts")
+                self.assertEqual(en_res.headers.get("x-tts-voice"), "en-US-AndrewNeural")
                 self.assertEqual(en_res.headers.get("x-tts-cache"), "MISS")
 
                 code_only_res = client.post(
@@ -1744,7 +1789,8 @@ console.log(JSON.stringify({
                     headers=headers,
                 )
                 self.assertEqual(code_only_res.status_code, 200)
-                self.assertEqual(code_only_res.headers.get("x-tts-engine"), "gtts:ru")
+                self.assertEqual(code_only_res.headers.get("x-tts-engine"), "edge-tts")
+                self.assertEqual(code_only_res.headers.get("x-tts-voice"), "ru-RU-DmitryNeural")
 
                 huge_code_msg = "Привет!\n```html\n" + ("<div>test</div>\n" * 1700) + "```"
                 self.assertGreater(len(huge_code_msg), 25000)
@@ -1755,7 +1801,7 @@ console.log(JSON.stringify({
                 )
                 self.assertEqual(huge_res.status_code, 200)
 
-                # Проверка лимита кэша (максимум 50 последних записей по MD5 текста)
+                # Проверка лимита кэша (максимум 50 последних записей по ключу text+engine+voice+rate)
                 with patch("config.RATE_LIMIT_TTS_PER_MIN", 100):
                     for idx in range(55):
                         cache_fill_res = client.post(
@@ -1771,13 +1817,32 @@ console.log(JSON.stringify({
                 self.assertIn(get_tts_cache_key("Кэш тест номер 54"), TTS_AUDIO_CACHE)
 
             self.assertIn("TTS TEXT:", tts_stdout.getvalue())
-            # 1 ru + 0 (cache hit) + 1 en + 1 code_only + 1 huge + 55 loop = 59 вызовов gTTS
-            self.assertEqual(len(captured_gtts_calls), 59)
-            self.assertEqual(captured_gtts_calls[0][1], "ru")
-            self.assertNotIn("alert(1)", captured_gtts_calls[0][0])
-            self.assertEqual(captured_gtts_calls[1], ("Hello world from Ilkor AI!", "en"))
-            self.assertEqual(captured_gtts_calls[2], ("Нет текста для озвучивания", "ru"))
-            self.assertEqual(captured_gtts_calls[3], ("Привет!", "ru"))
+            # 1 ru + 0 (hit) + 1 svetlana + 1 en + 1 code_only + 1 huge + 55 loop = 60 вызовов edge-tts
+            self.assertEqual(len(captured_edge_calls), 60)
+            self.assertEqual(len(captured_gtts_calls), 0)
+            self.assertEqual(captured_edge_calls[0][1], "ru-RU-DmitryNeural")
+            self.assertEqual(captured_edge_calls[0][2], "+0%")
+            self.assertNotIn("alert(1)", captured_edge_calls[0][0])
+            self.assertEqual(captured_edge_calls[1][1], "ru-RU-SvetlanaNeural")
+            self.assertEqual(captured_edge_calls[1][2], "+25%")
+            self.assertEqual(captured_edge_calls[2], ("Hello world from Ilkor AI!", "en-US-AndrewNeural", "+0%"))
+            self.assertEqual(captured_edge_calls[3], ("Нет текста для озвучивания", "ru-RU-DmitryNeural", "+0%"))
+            self.assertEqual(captured_edge_calls[4], ("Привет!", "ru-RU-DmitryNeural", "+0%"))
+
+            # Автоматический fallback на gTTS при сбое edge-tts
+            with (
+                patch("edge_tts.Communicate", _FailingEdgeCommunicate),
+                patch("gtts.gTTS", _FakeGTTS),
+            ):
+                fb_res = client.post(
+                    "/api/tts",
+                    json={"text": "Проверка резервного синтеза речи"},
+                    headers=headers,
+                )
+            self.assertEqual(fb_res.status_code, 200)
+            self.assertEqual(fb_res.headers.get("x-tts-engine"), "gtts:ru")
+            self.assertEqual(fb_res.headers.get("x-tts-cache"), "MISS")
+            self.assertEqual(len(captured_gtts_calls), 1)
 
             class _FailingGTTS:
                 def __init__(self, text: str, lang: str = "en", **_kwargs) -> None:
@@ -1790,6 +1855,7 @@ console.log(JSON.stringify({
             captured_stdout = io.StringIO()
             captured_stderr = io.StringIO()
             with (
+                patch("edge_tts.Communicate", _FailingEdgeCommunicate),
                 patch("gtts.gTTS", _FailingGTTS),
                 patch("sys.stdout", captured_stdout),
                 patch("sys.stderr", captured_stderr),
@@ -10726,14 +10792,14 @@ console.log(JSON.stringify({
                 self.assertEqual(f2.status_code, 429)
                 self.assertEqual(f2.json().get("error_code"), "rate_limited")
 
-            class _TinyGTTS:
-                def __init__(self, text: str, lang: str = "en", **_kwargs) -> None:
-                    self._text = text
+            class _TinyEdgeCommunicate:
+                def __init__(self, *_args, **_kwargs) -> None:
+                    pass
 
-                def write_to_fp(self, fp) -> None:
-                    fp.write(b"MP3DATA")
+                async def stream(self):
+                    yield {"type": "audio", "data": b"MP3DATA"}
 
-            with patch("gtts.gTTS", _TinyGTTS), patch("config.RATE_LIMIT_TTS_PER_MIN", 1):
+            with patch("edge_tts.Communicate", _TinyEdgeCommunicate), patch("config.RATE_LIMIT_TTS_PER_MIN", 1):
                 t1 = client.post("/api/tts", json={"text": "Hello rate limit"}, headers=user_headers)
                 t2 = client.post("/api/tts", json={"text": "Hello rate limit 2"}, headers=user_headers)
                 self.assertEqual(t1.status_code, 200)

@@ -392,6 +392,8 @@
     ttsLoadingMsgKey: null,
     ttsPaused: false,
     activeSpeechMsgKey: null,
+    activeSpeechText: "",
+    activeSpeechOptions: null,
     isStreaming: false,
     abortController: null,
     activeStreamPromise: null,
@@ -2523,7 +2525,8 @@
     });
   }
 
-  function stopSpeech() {
+  function stopSpeech(options = {}) {
+    const silent = Boolean(options && options.silent);
     if (state.ttsAudioAbort) {
       state.ttsAudioAbort.abort();
       state.ttsAudioAbort = null;
@@ -2557,8 +2560,39 @@
     }
     state.ttsLoadingMsgKey = null;
     state.activeSpeechMsgKey = null;
+    state.activeSpeechText = "";
+    state.activeSpeechOptions = null;
     state.ttsPaused = false;
-    syncSpeechButtonsUI();
+    if (!silent) {
+      syncSpeechButtonsUI();
+    }
+  }
+
+  function isSpeechActive() {
+    const browserSpeaking = Boolean(
+      "speechSynthesis" in window &&
+      window.speechSynthesis &&
+      (window.speechSynthesis.speaking || window.speechSynthesis.pending)
+    );
+    return Boolean(
+      state.ttsLoadingMsgKey ||
+      state.activeSpeechMsgKey ||
+      state.ttsAudio ||
+      state.ttsUtterance ||
+      browserSpeaking
+    );
+  }
+
+  function restartActiveSpeechIfRunning() {
+    const activeKey = state.ttsLoadingMsgKey || state.activeSpeechMsgKey;
+    if (!isSpeechActive() || !activeKey) {
+      return;
+    }
+    const activeText = state.activeSpeechText;
+    const activeOptions = state.activeSpeechOptions
+      ? { ...state.activeSpeechOptions, forceRestart: true }
+      : { forceRestart: true };
+    speakText(activeText, activeKey, activeOptions);
   }
 
   function togglePauseSpeech() {
@@ -2708,7 +2742,9 @@
   }
 
   async function speakText(text, speechKey = "__test__", options = {}) {
+    const forceRestart = Boolean(options && options.forceRestart);
     if (
+      !forceRestart &&
       speechKey &&
       state.activeSpeechMsgKey === speechKey &&
       (state.ttsAudio || state.ttsUtterance)
@@ -2717,7 +2753,7 @@
       return;
     }
 
-    if (speechKey && state.ttsLoadingMsgKey === speechKey) {
+    if (!forceRestart && speechKey && state.ttsLoadingMsgKey === speechKey) {
       stopSpeech();
       return;
     }
@@ -2729,7 +2765,9 @@
       return;
     }
 
-    stopSpeech();
+    stopSpeech({ silent: forceRestart });
+    state.activeSpeechText = rawText;
+    state.activeSpeechOptions = { allowEmptyFallback };
 
     const cacheKey = `${speechKey}|${state.ttsVoice}|${state.ttsRate}`;
     const cachedUrl = state.ttsAudioCache.get(cacheKey);
@@ -8847,12 +8885,19 @@
       el.ttsRateValue.textContent = `${state.ttsRate.toFixed(2).replace(/\.00$/, ".0")}x`;
       saveSettings();
     });
+    el.ttsRateInput.addEventListener("change", () => {
+      state.ttsRate = parseFloat(el.ttsRateInput.value) || 1.0;
+      el.ttsRateValue.textContent = `${state.ttsRate.toFixed(2).replace(/\.00$/, ".0")}x`;
+      saveSettings();
+      restartActiveSpeechIfRunning();
+    });
 
     const handleVoiceChange = (selectEl) => {
       state.ttsVoice = selectEl.value || "auto";
       if (el.ttsVoiceSelect) el.ttsVoiceSelect.value = state.ttsVoice;
       if (el.ttsQuickVoice) el.ttsQuickVoice.value = state.ttsVoice;
       saveSettings();
+      restartActiveSpeechIfRunning();
     };
     el.ttsVoiceSelect.addEventListener("change", () => handleVoiceChange(el.ttsVoiceSelect));
     el.ttsQuickVoice.addEventListener("change", () => handleVoiceChange(el.ttsQuickVoice));

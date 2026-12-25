@@ -1,4 +1,4 @@
-"""Маршрут быстрой озвучки (gTTS + кэш в памяти) для портала Ilkor AI."""
+"""Маршрут озвучки (edge-tts с fallback на gTTS + LRU-кэш в памяти) для портала Ilkor AI."""
 
 from __future__ import annotations
 
@@ -56,6 +56,8 @@ _SENTENCE_END_RE = re.compile(r"[.!?]+(?=\s|$)")
 _MIN_TTS_SENTENCE_CUTOFF = 600
 _MAX_TTS_CHARS = 800
 _MAX_TTS_CACHE_ITEMS = 50
+EDGE_TTS_TIMEOUT_SECONDS = 15.0
+_TTS_RATE_STR_RE = re.compile(r"^[+-]\d{1,2}%$")
 
 TTS_AUDIO_CACHE: OrderedDict[str, bytes] = OrderedDict()
 _TTS_CACHE_LOCK = asyncio.Lock()
@@ -131,9 +133,51 @@ def format_tts_rate(rate: float | None) -> str:
     return f"+{pct}%" if pct >= 0 else f"{pct}%"
 
 
-def get_tts_cache_key(clean_text: str) -> str:
-    """Вычисляет MD5-хэш нормализованного текста для кэша озвучки."""
-    return hashlib.md5(clean_text.encode("utf-8")).hexdigest()
+def normalize_tts_rate_str(rate_str: str | None) -> str:
+    """Валидирует строковый формат скорости для edge-tts (+0%, +20%, -15%)."""
+    candidate = str(rate_str or "").strip()
+    if _TTS_RATE_STR_RE.match(candidate):
+        return candidate
+    return "+0%"
+
+
+def get_tts_cache_key(
+    clean_text: str,
+    voice: str = RU_TTS_VOICE,
+    rate_str: str = "+0%",
+    engine: str = "edge-tts",
+) -> str:
+    """Вычисляет MD5-хэш для кэша озвучки с учётом текста, движка, голоса и скорости."""
+    raw_key = f"{engine}|{voice}|{rate_str}|{clean_text}"
+    return hashlib.md5(raw_key.encode("utf-8")).hexdigest()
+
+
+async def synthesize_edge_tts_audio(
+    clean_text: str,
+    voice: str = RU_TTS_VOICE,
+    rate_str: str = "+0%",
+) -> bytes:
+    """Синтезирует MP3 через edge-tts в память с учётом голоса, скорости и таймаута."""
+    import edge_tts
+
+    effective_voice = select_tts_voice(clean_text, voice)
+    effective_rate = normalize_tts_rate_str(rate_str)
+
+    async def _stream_to_bytes() -> bytes:
+        communicate = edge_tts.Communicate(
+            text=clean_text,
+            voice=effective_voice,
+            rate=effective_rate,
+            connect_timeout=8,
+            receive_timeout=15,
+        )
+        audio_buffer = io.BytesIO()
+        async for chunk in communicate.stream():
+            if chunk.get("type") == "audio" and chunk.get("data"):
+                audio_buffer.write(chunk["data"])
+        return audio_buffer.getvalue()
+
+    return await asyncio.wait_for(_stream_to_bytes(), timeout=EDGE_TTS_TIMEOUT_SECONDS)
 
 
 def synthesize_gtts_audio_sync(clean_text: str, lang: str) -> bytes:
@@ -146,32 +190,83 @@ def synthesize_gtts_audio_sync(clean_text: str, lang: str) -> bytes:
     return audio_buffer.getvalue()
 
 
+async def _cache_get(cache_key: str) -> bytes | None:
+    async with _TTS_CACHE_LOCK:
+        cached_bytes = TTS_AUDIO_CACHE.get(cache_key)
+        if cached_bytes:
+            TTS_AUDIO_CACHE.move_to_end(cache_key)
+            return cached_bytes
+    return None
+
+
+async def _cache_set(cache_key: str, audio_bytes: bytes) -> None:
+    if not audio_bytes:
+        return
+    async with _TTS_CACHE_LOCK:
+        TTS_AUDIO_CACHE[cache_key] = audio_bytes
+        TTS_AUDIO_CACHE.move_to_end(cache_key)
+        while len(TTS_AUDIO_CACHE) > _MAX_TTS_CACHE_ITEMS:
+            TTS_AUDIO_CACHE.popitem(last=False)
+
+
 async def synthesize_tts_audio(
     clean_text: str,
     voice: str = RU_TTS_VOICE,
     rate_str: str | None = None,
 ) -> tuple[bytes, str, bool]:
-    """Возвращает MP3 из MD5-кэша или мгновенно синтезирует через gTTS."""
-    _ = voice, rate_str
-    gtts_lang = "ru" if _CYRILLIC_RE.search(clean_text) else "en"
-    cache_key = get_tts_cache_key(clean_text)
+    """Возвращает MP3 из LRU-кэша или синтезирует через edge-tts с автоматическим fallback на gTTS."""
+    effective_voice = select_tts_voice(clean_text, voice)
+    effective_rate = normalize_tts_rate_str(rate_str)
+    edge_cache_key = get_tts_cache_key(
+        clean_text,
+        voice=effective_voice,
+        rate_str=effective_rate,
+        engine="edge-tts",
+    )
 
-    async with _TTS_CACHE_LOCK:
-        cached_bytes = TTS_AUDIO_CACHE.get(cache_key)
-        if cached_bytes:
-            TTS_AUDIO_CACHE.move_to_end(cache_key)
-            return cached_bytes, f"gtts:{gtts_lang}", True
+    cached_edge = await _cache_get(edge_cache_key)
+    if cached_edge:
+        return cached_edge, "edge-tts", True
+
+    try:
+        edge_bytes = await synthesize_edge_tts_audio(
+            clean_text,
+            voice=effective_voice,
+            rate_str=effective_rate,
+        )
+        if edge_bytes:
+            await _cache_set(edge_cache_key, edge_bytes)
+            return edge_bytes, "edge-tts", False
+        logger.warning(
+            "edge-tts вернул пустой аудиопоток (voice=%s, rate=%s); переключаюсь на fallback gTTS",
+            effective_voice,
+            effective_rate,
+        )
+    except Exception as exc:
+        logger.warning(
+            "edge-tts недоступен (%s: %s; voice=%s, rate=%s); переключаюсь на fallback gTTS",
+            type(exc).__name__,
+            str(exc) or repr(exc),
+            effective_voice,
+            effective_rate,
+        )
+
+    gtts_lang = "ru" if _CYRILLIC_RE.search(clean_text) else "en"
+    gtts_engine = f"gtts:{gtts_lang}"
+    gtts_cache_key = get_tts_cache_key(
+        clean_text,
+        voice=gtts_lang,
+        rate_str="+0%",
+        engine=gtts_engine,
+    )
+
+    cached_gtts = await _cache_get(gtts_cache_key)
+    if cached_gtts:
+        return cached_gtts, gtts_engine, True
 
     audio_bytes = await asyncio.to_thread(synthesize_gtts_audio_sync, clean_text, gtts_lang)
-
-    if audio_bytes:
-        async with _TTS_CACHE_LOCK:
-            TTS_AUDIO_CACHE[cache_key] = audio_bytes
-            TTS_AUDIO_CACHE.move_to_end(cache_key)
-            while len(TTS_AUDIO_CACHE) > _MAX_TTS_CACHE_ITEMS:
-                TTS_AUDIO_CACHE.popitem(last=False)
-
-    return audio_bytes, f"gtts:{gtts_lang}", False
+    await _cache_set(gtts_cache_key, audio_bytes)
+    return audio_bytes, gtts_engine, False
 
 
 @router.post("/tts")
@@ -180,7 +275,7 @@ async def text_to_speech(
     request: Request,
     user: dict = Depends(get_current_user),
 ) -> Response:
-    """Озвучивает очищенный текст ответа через gTTS с MD5-кэшированием и отдаёт audio/mpeg."""
+    """Озвучивает очищенный текст ответа через edge-tts (fallback gTTS) с кэшированием и отдаёт audio/mpeg."""
     enforce_rate_limit(
         request,
         "tts",
@@ -193,11 +288,7 @@ async def text_to_speech(
         clean_text = EMPTY_TTS_FALLBACK_TEXT
 
     voice = select_tts_voice(clean_text, payload.voice)
-    rate_str: str | None = None
-    if payload.rate is not None:
-        candidate_rate = format_tts_rate(payload.rate)
-        if candidate_rate != "+0%":
-            rate_str = candidate_rate
+    rate_str = format_tts_rate(payload.rate)
 
     print("TTS TEXT:", repr(clean_text[:100]), flush=True)
 
@@ -211,7 +302,7 @@ async def text_to_speech(
         err_text = str(exc) or repr(exc)
         print(f"[TTS ERROR] {type(exc).__name__}: {err_text}", flush=True)
         traceback.print_exc()
-        logger.exception("Ошибка синтеза gTTS: %s", err_text)
+        logger.exception("Ошибка синтеза TTS: %s", err_text)
         return JSONResponse(
             status_code=500,
             content={
@@ -222,7 +313,7 @@ async def text_to_speech(
         )
 
     if not audio_bytes:
-        empty_err = "gTTS вернул пустой аудиопоток (0 байт)."
+        empty_err = "TTS вернул пустой аудиопоток (0 байт)."
         print(f"[TTS ERROR] {empty_err}", flush=True)
         logger.error(empty_err)
         return JSONResponse(
@@ -234,9 +325,12 @@ async def text_to_speech(
             },
         )
 
+    actual_voice = voice if engine == "edge-tts" else engine
     logger.info(
-        "TTS запрос | engine=%s | cache=%s | chars=%d",
+        "TTS запрос | engine=%s | voice=%s | rate=%s | cache=%s | chars=%d",
         engine,
+        actual_voice,
+        rate_str,
         "HIT" if cache_hit else "MISS",
         len(clean_text),
     )
@@ -245,8 +339,9 @@ async def text_to_speech(
         content=audio_bytes,
         media_type="audio/mpeg",
         headers={
-            "X-TTS-Voice": voice,
+            "X-TTS-Voice": actual_voice,
             "X-TTS-Engine": engine,
+            "X-TTS-Rate": rate_str,
             "X-TTS-Cache": "HIT" if cache_hit else "MISS",
             "Cache-Control": "no-store",
         },
