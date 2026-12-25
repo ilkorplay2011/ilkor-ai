@@ -13,10 +13,12 @@ from backend.database import (
     create_chat,
     delete_chat,
     disable_chat_share,
+    edit_user_message_and_truncate,
     enable_chat_share,
     get_chat,
     list_chats,
     search_chats,
+    set_message_active_variant,
     toggle_pin_chat,
     update_chat,
 )
@@ -37,6 +39,18 @@ class ChatRenameRequest(BaseModel):
 
     title: str | None = None
     folder_id: str | None = None
+
+
+class MessageVariantSelectRequest(BaseModel):
+    """Запрос на переключение активного варианта ответа ассистента."""
+
+    index: int
+
+
+class MessageEditRequest(BaseModel):
+    """Запрос на редактирование текста сообщения пользователя с усечением ветки после него."""
+
+    content: str
 
 
 @router.get("/chats")
@@ -212,6 +226,58 @@ async def unshare_conversation(
         "is_shared": False,
         "chat_id": chat_id,
     }
+
+
+@router.patch("/messages/{message_id}/variant")
+async def switch_message_variant(
+    message_id: int,
+    payload: MessageVariantSelectRequest,
+    request: Request,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    """Переключает активный вариант ответа ассистента (только для владельца чата)."""
+    db_path = request.app.state.db_path
+    try:
+        updated = await asyncio.to_thread(
+            set_message_active_variant,
+            message_id,
+            payload.index,
+            user["id"],
+            db_path,
+        )
+    except ValueError as exc:
+        if str(exc) == "invalid_variant_index":
+            raise HTTPException(status_code=400, detail="Некорректный индекс варианта ответа.") from exc
+        raise
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Сообщение не найдено.")
+    return {"message": updated}
+
+
+@router.patch("/messages/{message_id}")
+async def edit_user_message(
+    message_id: int,
+    payload: MessageEditRequest,
+    request: Request,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    """Обновляет текст сообщения пользователя и усекает все последующие сообщения в диалоге."""
+    db_path = request.app.state.db_path
+    try:
+        result = await asyncio.to_thread(
+            edit_user_message_and_truncate,
+            message_id,
+            payload.content,
+            user["id"],
+            db_path,
+        )
+    except ValueError as exc:
+        if str(exc) == "empty_content":
+            raise HTTPException(status_code=400, detail="Текст сообщения не может быть пустым.") from exc
+        raise
+    if result is None:
+        raise HTTPException(status_code=404, detail="Сообщение не найдено.")
+    return result
 
 
 @router.get("/search/presets")

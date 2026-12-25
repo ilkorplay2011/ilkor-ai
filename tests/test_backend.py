@@ -10952,6 +10952,373 @@ console.log(JSON.stringify({
             self.assertFalse(del_res.json()["is_shared"])
             self.assertEqual(client.get(f"/s/{share_id}").status_code, 404)
 
+    def test_message_variants_regeneration_switching_user_edit_and_shared_view(self) -> None:
+        import json as json_module
+
+        answers = iter(["Вариант ответа один", "Вариант ответа два", "Ответ на отредактированный вопрос"])
+
+        from contextlib import asynccontextmanager
+
+        class _SequencedStreamClient(_FakeOllamaHttpClient):
+            @asynccontextmanager
+            async def stream(self, method: str, url: str, json=None, timeout=None):  # noqa: A002
+                next_text = next(answers, "Запасной ответ")
+                lines = [
+                    json_module.dumps(
+                        {"message": {"role": "assistant", "content": next_text}, "done": False},
+                        ensure_ascii=False,
+                    ),
+                    json_module.dumps(
+                        {"message": {"role": "assistant", "content": ""}, "done": True},
+                        ensure_ascii=False,
+                    ),
+                ]
+                yield _FakeStreamResponse(200, lines=lines)
+
+        with TestClient(app) as client:
+            owner = self._register(client, "var_owner")
+            stranger = self._register(client, "var_stranger")
+            owner_h = self._auth_headers(owner["token"])
+            stranger_h = self._auth_headers(stranger["token"])
+
+            app.state.http_client = _SequencedStreamClient()
+
+            # 1. Первый ответ создаёт 1 вариант (active_variant_index = 0)
+            r1 = client.post(
+                "/api/chat",
+                json={"message": "Исходный вопрос", "mode": "manual", "model": "ilkor-flash", "search_mode": "off"},
+                headers=owner_h,
+            )
+            self.assertEqual(r1.status_code, 200)
+            chat_id = client.get("/api/chats", headers=owner_h).json()["chats"][0]["id"]
+            msgs1 = client.get(f"/api/chats/{chat_id}", headers=owner_h).json()["messages"]
+            self.assertEqual(len(msgs1), 2)
+            user_msg_id = msgs1[0]["id"]
+            asst_msg_id_v1 = msgs1[1]["id"]
+            self.assertEqual(len(msgs1[1]["variants"]), 1)
+            self.assertEqual(msgs1[1]["active_variant_index"], 0)
+            self.assertEqual(msgs1[1]["content"], "Вариант ответа один")
+
+            # 2. Перегенерация сохраняет оба варианта и делает второй активным
+            r2 = client.post(
+                "/api/chat",
+                json={
+                    "chat_id": chat_id,
+                    "message": None,
+                    "regenerate": True,
+                    "regenerate_message_id": asst_msg_id_v1,
+                    "mode": "manual",
+                    "model": "ilkor-flash",
+                    "search_mode": "off",
+                },
+                headers=owner_h,
+            )
+            self.assertEqual(r2.status_code, 200)
+            msgs2 = client.get(f"/api/chats/{chat_id}", headers=owner_h).json()["messages"]
+            self.assertEqual(len(msgs2), 2)
+            asst_msg_id = msgs2[1]["id"]
+            self.assertEqual(len(msgs2[1]["variants"]), 2)
+            self.assertEqual(msgs2[1]["active_variant_index"], 1)
+            self.assertEqual(msgs2[1]["variants"][0]["content"], "Вариант ответа один")
+            self.assertEqual(msgs2[1]["variants"][1]["content"], "Вариант ответа два")
+            self.assertEqual(msgs2[1]["content"], "Вариант ответа два")
+
+            # 3. Проверка прав на переключение варианта и редактирование: 401 без сессии, 404 для чужого
+            client.cookies.clear()
+            self.assertEqual(
+                client.patch(f"/api/messages/{asst_msg_id}/variant", json={"index": 0}).status_code,
+                401,
+            )
+            self.assertEqual(
+                client.patch(f"/api/messages/{user_msg_id}", json={"content": "Взлом"}).status_code,
+                401,
+            )
+            self.assertEqual(
+                client.patch(
+                    f"/api/messages/{asst_msg_id}/variant", json={"index": 0}, headers=stranger_h
+                ).status_code,
+                404,
+            )
+            self.assertEqual(
+                client.patch(
+                    f"/api/messages/{user_msg_id}", json={"content": "Взлом"}, headers=stranger_h
+                ).status_code,
+                404,
+            )
+            self.assertEqual(
+                client.patch(
+                    f"/api/messages/{asst_msg_id}/variant", json={"index": 5}, headers=owner_h
+                ).status_code,
+                400,
+            )
+
+            # 4. Переключение активного варианта на 0 сохраняется в БД и отражается в GET /s/<share_id>
+            sw0 = client.patch(
+                f"/api/messages/{asst_msg_id}/variant",
+                json={"index": 0},
+                headers=owner_h,
+            )
+            self.assertEqual(sw0.status_code, 200)
+            self.assertEqual(sw0.json()["message"]["active_variant_index"], 0)
+            self.assertEqual(sw0.json()["message"]["content"], "Вариант ответа один")
+
+            share_id = client.post(
+                f"/api/conversations/{chat_id}/share", headers=owner_h
+            ).json()["share_id"]
+
+            pub0 = client.get(f"/s/{share_id}")
+            self.assertEqual(pub0.status_code, 200)
+            self.assertIn("Вариант ответа один", pub0.text)
+            self.assertNotIn("Вариант ответа два", pub0.text)
+
+            sw1 = client.patch(
+                f"/api/messages/{asst_msg_id}/variant",
+                json={"index": 1},
+                headers=owner_h,
+            )
+            self.assertEqual(sw1.status_code, 200)
+            pub1 = client.get(f"/s/{share_id}")
+            self.assertIn("Вариант ответа два", pub1.text)
+            self.assertNotIn("Вариант ответа один", pub1.text)
+
+            # 5. Редактирование сообщения пользователя обновляет текст и усекает последующие сообщения
+            self.assertEqual(
+                client.patch(f"/api/messages/{user_msg_id}", json={"content": "   "}, headers=owner_h).status_code,
+                400,
+            )
+            edit_res = client.patch(
+                f"/api/messages/{user_msg_id}",
+                json={"content": "Отредактированный вопрос"},
+                headers=owner_h,
+            )
+            self.assertEqual(edit_res.status_code, 200)
+            self.assertEqual(edit_res.json()["message"]["content"], "Отредактированный вопрос")
+            self.assertEqual(edit_res.json()["deleted_after_count"], 1)
+
+            msgs_after_edit = client.get(f"/api/chats/{chat_id}", headers=owner_h).json()["messages"]
+            self.assertEqual(len(msgs_after_edit), 1)
+            self.assertEqual(msgs_after_edit[0]["content"], "Отредактированный вопрос")
+
+            # После усечения перегенерация (без regenerate_message_id) сразу даёт новый ответ на обновлённый текст
+            r3 = client.post(
+                "/api/chat",
+                json={
+                    "chat_id": chat_id,
+                    "message": None,
+                    "regenerate": True,
+                    "regenerate_message_id": None,
+                    "mode": "manual",
+                    "model": "ilkor-flash",
+                    "search_mode": "off",
+                },
+                headers=owner_h,
+            )
+            self.assertEqual(r3.status_code, 200)
+            msgs_final = client.get(f"/api/chats/{chat_id}", headers=owner_h).json()["messages"]
+            self.assertEqual(len(msgs_final), 2)
+            self.assertEqual(msgs_final[0]["content"], "Отредактированный вопрос")
+            self.assertEqual(msgs_final[1]["content"], "Ответ на отредактированный вопрос")
+            self.assertEqual(len(msgs_final[1]["variants"]), 1)
+
+    def test_regeneration_abort_preserves_prior_variants_empty_and_partial(self) -> None:
+        import json as json_module
+        from contextlib import asynccontextmanager
+
+        mode_holder = {"mode": "normal", "text": "Вариант 1"}
+
+        class _InterruptibleStreamResponse:
+            def __init__(self, mode: str, text: str) -> None:
+                self.status_code = 200
+                self._mode = mode
+                self._text = text
+
+            async def aread(self) -> bytes:
+                return b""
+
+            async def aiter_lines(self):
+                if self._mode == "abort_empty":
+                    raise httpx.ReadTimeout("Client stopped before first token")
+                if self._mode == "abort_partial":
+                    yield json_module.dumps(
+                        {"message": {"role": "assistant", "content": self._text}, "done": False},
+                        ensure_ascii=False,
+                    )
+                    raise httpx.ReadTimeout("Stream interrupted mid-answer")
+                yield json_module.dumps(
+                    {"message": {"role": "assistant", "content": self._text}, "done": False},
+                    ensure_ascii=False,
+                )
+                yield json_module.dumps(
+                    {"message": {"role": "assistant", "content": ""}, "done": True},
+                    ensure_ascii=False,
+                )
+
+        class _InterruptibleClient(_FakeOllamaHttpClient):
+            @asynccontextmanager
+            async def stream(self, method: str, url: str, json=None, timeout=None):  # noqa: A002
+                yield _InterruptibleStreamResponse(mode_holder["mode"], mode_holder["text"])
+
+        with TestClient(app) as client:
+            user = self._register(client, "abort_var_user")
+            headers = self._auth_headers(user["token"])
+            app.state.http_client = _InterruptibleClient()
+
+            # 1. Создаём v1 и перегенерируем v2 (2 валидных варианта в БД)
+            r1 = client.post(
+                "/api/chat",
+                json={"message": "Вопрос про варианты", "mode": "manual", "model": "ilkor-flash", "search_mode": "off"},
+                headers=headers,
+            )
+            self.assertEqual(r1.status_code, 200)
+            chat_id = client.get("/api/chats", headers=headers).json()["chats"][0]["id"]
+            msg_v1_id = client.get(f"/api/chats/{chat_id}", headers=headers).json()["messages"][1]["id"]
+
+            mode_holder["text"] = "Вариант 2"
+            r2 = client.post(
+                "/api/chat",
+                json={
+                    "chat_id": chat_id,
+                    "regenerate": True,
+                    "regenerate_message_id": msg_v1_id,
+                    "mode": "manual",
+                    "model": "ilkor-flash",
+                    "search_mode": "off",
+                },
+                headers=headers,
+            )
+            self.assertEqual(r2.status_code, 200)
+            msg_v2 = client.get(f"/api/chats/{chat_id}", headers=headers).json()["messages"][1]
+            self.assertEqual(len(msg_v2["variants"]), 2)
+
+            # 2. Обрыв перегенерации ДО первых токенов -> восстанавливаются оба старых варианта, активный = v2
+            mode_holder["mode"] = "abort_empty"
+            r_empty = client.post(
+                "/api/chat",
+                json={
+                    "chat_id": chat_id,
+                    "regenerate": True,
+                    "regenerate_message_id": msg_v2["id"],
+                    "mode": "manual",
+                    "model": "ilkor-flash",
+                    "search_mode": "off",
+                },
+                headers=headers,
+            )
+            self.assertEqual(r_empty.status_code, 200)
+            msg_after_empty = client.get(f"/api/chats/{chat_id}", headers=headers).json()["messages"][1]
+            self.assertEqual(len(msg_after_empty["variants"]), 2)
+            self.assertEqual(msg_after_empty["active_variant_index"], 1)
+            self.assertEqual(msg_after_empty["content"], "Вариант 2")
+            self.assertEqual(msg_after_empty["variants"][0]["content"], "Вариант 1")
+            self.assertEqual(msg_after_empty["variants"][1]["content"], "Вариант 2")
+
+            # 3. Обрыв перегенерации С ЧАСТИЧНЫМ текстом -> старые v1/v2 сохранены, частичный добавлен как v3
+            mode_holder["mode"] = "abort_partial"
+            mode_holder["text"] = "Частичный вариант 3"
+            r_partial = client.post(
+                "/api/chat",
+                json={
+                    "chat_id": chat_id,
+                    "regenerate": True,
+                    "regenerate_message_id": msg_after_empty["id"],
+                    "mode": "manual",
+                    "model": "ilkor-flash",
+                    "search_mode": "off",
+                },
+                headers=headers,
+            )
+            self.assertEqual(r_partial.status_code, 200)
+            msg_after_partial = client.get(f"/api/chats/{chat_id}", headers=headers).json()["messages"][1]
+            self.assertEqual(len(msg_after_partial["variants"]), 3)
+            self.assertEqual(msg_after_partial["active_variant_index"], 2)
+            self.assertEqual(msg_after_partial["content"], "Частичный вариант 3")
+            self.assertEqual(msg_after_partial["variants"][0]["content"], "Вариант 1")
+            self.assertEqual(msg_after_partial["variants"][1]["content"], "Вариант 2")
+            self.assertEqual(msg_after_partial["variants"][2]["content"], "Частичный вариант 3")
+
+    def test_same_model_regeneration_identical_text_and_consecutive_variants(self) -> None:
+        import json as json_module
+        from contextlib import asynccontextmanager
+
+        class _IdenticalAnswerClient(_FakeOllamaHttpClient):
+            @asynccontextmanager
+            async def stream(self, method: str, url: str, json=None, timeout=None):  # noqa: A002
+                lines = [
+                    json_module.dumps(
+                        {"message": {"role": "assistant", "content": "Одинаковый ответ модели"}, "done": False},
+                        ensure_ascii=False,
+                    ),
+                    json_module.dumps(
+                        {"message": {"role": "assistant", "content": ""}, "done": True},
+                        ensure_ascii=False,
+                    ),
+                ]
+                yield _FakeStreamResponse(200, lines=lines)
+
+        with TestClient(app) as client:
+            user = self._register(client, "same_model_regen_u")
+            headers = self._auth_headers(user["token"])
+            app.state.http_client = _IdenticalAnswerClient()
+
+            # 1. Первый ответ
+            r1 = client.post(
+                "/api/chat",
+                json={"message": "Скажи привет", "mode": "manual", "model": "ilkor-flash", "search_mode": "off"},
+                headers=headers,
+            )
+            self.assertEqual(r1.status_code, 200)
+            chat_id = client.get("/api/chats", headers=headers).json()["chats"][0]["id"]
+            msg1 = client.get(f"/api/chats/{chat_id}", headers=headers).json()["messages"][1]
+            self.assertEqual(len(msg1["variants"]), 1)
+
+            # 2. Обычная перегенерация той же моделью с тем же текстом -> len(variants) == 2 и SSE done содержит variants
+            r2 = client.post(
+                "/api/chat",
+                json={
+                    "chat_id": chat_id,
+                    "message": None,
+                    "regenerate": True,
+                    "regenerate_message_id": msg1["id"],
+                    "mode": "manual",
+                    "model": "ilkor-flash",
+                    "search_mode": "off",
+                },
+                headers=headers,
+            )
+            self.assertEqual(r2.status_code, 200)
+            done_events_2 = [data for ev, data in parse_sse_events(r2.text) if ev == "done"]
+            self.assertTrue(done_events_2)
+            self.assertEqual(len(done_events_2[-1]["variants"]), 2)
+            self.assertEqual(done_events_2[-1]["active_variant_index"], 1)
+
+            msg2 = client.get(f"/api/chats/{chat_id}", headers=headers).json()["messages"][1]
+            self.assertEqual(len(msg2["variants"]), 2)
+            self.assertEqual(msg2["active_variant_index"], 1)
+            self.assertEqual(msg2["id"], done_events_2[-1]["message_id"])
+
+            # 3. Повторная перегенерация подряд -> len(variants) == 3, active_variant_index == 2
+            r3 = client.post(
+                "/api/chat",
+                json={
+                    "chat_id": chat_id,
+                    "message": None,
+                    "regenerate": True,
+                    "regenerate_message_id": msg2["id"],
+                    "mode": "manual",
+                    "model": "ilkor-flash",
+                    "search_mode": "off",
+                },
+                headers=headers,
+            )
+            self.assertEqual(r3.status_code, 200)
+            done_events_3 = [data for ev, data in parse_sse_events(r3.text) if ev == "done"]
+            self.assertEqual(len(done_events_3[-1]["variants"]), 3)
+            self.assertEqual(done_events_3[-1]["active_variant_index"], 2)
+
+            msg3 = client.get(f"/api/chats/{chat_id}", headers=headers).json()["messages"][1]
+            self.assertEqual(len(msg3["variants"]), 3)
+            self.assertEqual(msg3["active_variant_index"], 2)
+
 
 class FrontendStaticTests(unittest.TestCase):
     ROOT = Path(__file__).resolve().parent.parent

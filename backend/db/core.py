@@ -535,9 +535,15 @@ def _init_pg_db(conn: _PgConnectionWrapper) -> None:
                 attachments TEXT,
                 system_prompt TEXT,
                 feedback TEXT,
+                variants TEXT,
+                active_variant_index INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
             );
             """
+        )
+        conn.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS variants TEXT;")
+        conn.execute(
+            "ALTER TABLE messages ADD COLUMN IF NOT EXISTS active_variant_index INTEGER NOT NULL DEFAULT 0;"
         )
         conn.execute(
             """
@@ -798,6 +804,8 @@ def init_db(db_path: Path | str | None = None) -> Path | str:
                     attachments TEXT,
                     system_prompt TEXT,
                     feedback TEXT,
+                    variants TEXT,
+                    active_variant_index INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL,
                     FOREIGN KEY(chat_id) REFERENCES chats(id) ON DELETE CASCADE
                 );
@@ -859,6 +867,12 @@ def init_db(db_path: Path | str | None = None) -> Path | str:
                 conn.execute("ALTER TABLE messages ADD COLUMN system_prompt TEXT;")
             if "feedback" not in msg_cols:
                 conn.execute("ALTER TABLE messages ADD COLUMN feedback TEXT;")
+            if "variants" not in msg_cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN variants TEXT;")
+            if "active_variant_index" not in msg_cols:
+                conn.execute(
+                    "ALTER TABLE messages ADD COLUMN active_variant_index INTEGER NOT NULL DEFAULT 0;"
+                )
 
             conn.execute(
                 """

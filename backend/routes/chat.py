@@ -700,6 +700,7 @@ async def chat_stream(
 
     # 3. Запись сообщения пользователя и загрузка изолированной истории чата
     saved_user_msg_id: int | None = None
+    regen_prior_variants: list[dict] = []
     if stateless_messages is None:
         if payload.regenerate:
             regen_result = await asyncio.to_thread(
@@ -717,6 +718,7 @@ async def chat_stream(
                     ),
                 )
             saved_user_msg_id = regen_result["last_user_message"]["id"]
+            regen_prior_variants = list(regen_result.get("prior_variants") or [])
             clean_messages = await asyncio.to_thread(
                 lambda: get_chat_history_for_llm(active_chat_id, db_path, user_id=user["id"])
             )
@@ -833,6 +835,8 @@ async def chat_stream(
         def _build_done_payload(
             *,
             message_id: int | None = None,
+            variants_val: list[dict] | None = None,
+            active_variant_index_val: int | None = None,
             thinking_truncated_val: bool = False,
             has_thinking_val: bool = False,
             done_reason_val: str | None = None,
@@ -844,6 +848,8 @@ async def chat_stream(
             return {
                 "model": selected_model,
                 "message_id": message_id,
+                "variants": variants_val,
+                "active_variant_index": active_variant_index_val,
                 "incognito": is_incognito,
                 "quota": quota_info,
                 "thinking_enabled": effective_thinking,
@@ -1486,7 +1492,10 @@ async def chat_stream(
                     )
 
                     saved_msg_id: int | None = None
+                    saved_variants: list[dict] | None = None
+                    saved_active_idx: int | None = None
                     if active_chat_id is not None:
+                        restore_done_only = bool(regen_prior_variants and not stored_text.strip())
                         saved = await asyncio.to_thread(
                             lambda: add_message(
                                 active_chat_id,
@@ -1499,9 +1508,14 @@ async def chat_stream(
                                 anonymized_system_prompt,
                                 db_path,
                                 ignore_missing_chat=True,
+                                prior_variants=regen_prior_variants,
+                                restore_prior_only=restore_done_only,
                             )
                         )
-                        saved_msg_id = saved["id"] if saved is not None else None
+                        if saved is not None:
+                            saved_msg_id = saved["id"]
+                            saved_variants = saved.get("variants")
+                            saved_active_idx = saved.get("active_variant_index")
                         saved_assistant_msg = True
 
                     done_emitted = True
@@ -1509,6 +1523,8 @@ async def chat_stream(
                         "done",
                         _build_done_payload(
                             message_id=saved_msg_id,
+                            variants_val=saved_variants,
+                            active_variant_index_val=saved_active_idx,
                             thinking_truncated_val=thinking_truncated,
                             has_thinking_val=bool(full_thinking),
                             done_reason_val=done_reason,
@@ -1556,7 +1572,12 @@ async def chat_stream(
                 done_emitted = True
                 yield format_sse(
                     "done",
-                    _build_done_payload(done_reason_val="error", interrupted_val=True),
+                    _build_done_payload(
+                        variants_val=regen_prior_variants or None,
+                        active_variant_index_val=(len(regen_prior_variants) - 1) if regen_prior_variants else None,
+                        done_reason_val="error",
+                        interrupted_val=True,
+                    ),
                 )
         except OllamaModelNotFoundError as exc:
             error_message = (
@@ -1571,7 +1592,12 @@ async def chat_stream(
                 done_emitted = True
                 yield format_sse(
                     "done",
-                    _build_done_payload(done_reason_val="error", interrupted_val=True),
+                    _build_done_payload(
+                        variants_val=regen_prior_variants or None,
+                        active_variant_index_val=(len(regen_prior_variants) - 1) if regen_prior_variants else None,
+                        done_reason_val="error",
+                        interrupted_val=True,
+                    ),
                 )
         except OllamaAPIError as exc:
             error_message = str(exc)
@@ -1583,7 +1609,12 @@ async def chat_stream(
                 done_emitted = True
                 yield format_sse(
                     "done",
-                    _build_done_payload(done_reason_val="error", interrupted_val=True),
+                    _build_done_payload(
+                        variants_val=regen_prior_variants or None,
+                        active_variant_index_val=(len(regen_prior_variants) - 1) if regen_prior_variants else None,
+                        done_reason_val="error",
+                        interrupted_val=True,
+                    ),
                 )
         except (
             httpx.ReadTimeout,
@@ -1630,7 +1661,10 @@ async def chat_stream(
                 else clean_answer_err
             )
             saved_err_msg_id: int | None = None
+            saved_err_variants: list[dict] | None = None
+            saved_err_active_idx: int | None = None
             if active_chat_id is not None and not saved_assistant_msg:
+                restore_err_only = bool(regen_prior_variants and not stored_err_text.strip())
                 try:
                     saved_err = await asyncio.to_thread(
                         lambda: add_message(
@@ -1644,9 +1678,14 @@ async def chat_stream(
                             anonymized_system_prompt,
                             db_path,
                             ignore_missing_chat=True,
+                            prior_variants=regen_prior_variants,
+                            restore_prior_only=restore_err_only,
                         )
                     )
-                    saved_err_msg_id = saved_err["id"] if saved_err is not None else None
+                    if saved_err is not None:
+                        saved_err_msg_id = saved_err["id"]
+                        saved_err_variants = saved_err.get("variants")
+                        saved_err_active_idx = saved_err.get("active_variant_index")
                     saved_assistant_msg = True
                 except Exception as save_exc:
                     logger.warning("Не удалось сохранить прерванный ответ: %s", save_exc)
@@ -1656,6 +1695,8 @@ async def chat_stream(
                     "done",
                     _build_done_payload(
                         message_id=saved_err_msg_id,
+                        variants_val=saved_err_variants,
+                        active_variant_index_val=saved_err_active_idx,
                         has_thinking_val=bool(full_thinking_err),
                         done_reason_val=err_done_reason,
                         interrupted_val=err_interrupted,
@@ -1677,7 +1718,12 @@ async def chat_stream(
                 done_emitted = True
                 yield format_sse(
                     "done",
-                    _build_done_payload(done_reason_val="error", interrupted_val=True),
+                    _build_done_payload(
+                        variants_val=regen_prior_variants or None,
+                        active_variant_index_val=(len(regen_prior_variants) - 1) if regen_prior_variants else None,
+                        done_reason_val="error",
+                        interrupted_val=True,
+                    ),
                 )
         finally:
             if active_chat_id is not None and not saved_assistant_msg:
@@ -1697,7 +1743,8 @@ async def chat_stream(
                     if full_thinking
                     else clean_answer
                 )
-                if was_cancelled and not final_text.strip() and not error_message:
+                restore_only = bool(regen_prior_variants and not final_text.strip())
+                if not restore_only and was_cancelled and not final_text.strip() and not error_message:
                     final_text = "_Генерация остановлена пользователем._"
                 try:
                     if was_hard_abort:
@@ -1712,6 +1759,8 @@ async def chat_stream(
                             anonymized_system_prompt,
                             db_path,
                             ignore_missing_chat=True,
+                            prior_variants=regen_prior_variants,
+                            restore_prior_only=restore_only,
                         )
                     else:
                         await asyncio.shield(
@@ -1727,6 +1776,8 @@ async def chat_stream(
                                     anonymized_system_prompt,
                                     db_path,
                                     ignore_missing_chat=True,
+                                    prior_variants=regen_prior_variants,
+                                    restore_prior_only=restore_only,
                                 )
                             )
                         )

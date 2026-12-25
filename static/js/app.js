@@ -78,6 +78,7 @@
     "refresh-cw":
       '<polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>',
     "chevron-down": '<path d="m6 9 6 6 6-6"></path>',
+    "chevron-left": '<path d="m15 18-6-6 6-6"></path>',
     "chevron-right": '<path d="m9 18 6-6-6-6"></path>',
     inbox:
       '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path>',
@@ -6493,6 +6494,48 @@
     });
     bar.appendChild(regenBtn);
 
+    if (Array.isArray(msg.variants) && msg.variants.length > 1) {
+      const totalVariants = msg.variants.length;
+      const rawIdx = Number(msg.active_variant_index ?? msg.activeVariantIndex ?? totalVariants - 1);
+      const activeIdx = Math.max(0, Math.min(totalVariants - 1, Number.isFinite(rawIdx) ? rawIdx : 0));
+
+      const carousel = document.createElement("div");
+      carousel.className = "variant-carousel";
+
+      const prevBtn = document.createElement("button");
+      prevBtn.type = "button";
+      prevBtn.className = "msg-action-btn variant-nav-btn";
+      prevBtn.title = tr("chat.variant_prev");
+      prevBtn.setAttribute("aria-label", tr("chat.variant_prev"));
+      prevBtn.disabled = Boolean(state.isStreaming || activeIdx <= 0);
+      prevBtn.appendChild(createSvgIcon("chevron-left", "ui-icon-xs"));
+      prevBtn.addEventListener("click", () => {
+        const rowEl = bar.closest(".message-row");
+        switchAssistantVariant(msg, activeIdx - 1, rowEl);
+      });
+
+      const counter = document.createElement("span");
+      counter.className = "variant-counter";
+      counter.textContent = `${activeIdx + 1} / ${totalVariants}`;
+
+      const nextBtn = document.createElement("button");
+      nextBtn.type = "button";
+      nextBtn.className = "msg-action-btn variant-nav-btn";
+      nextBtn.title = tr("chat.variant_next");
+      nextBtn.setAttribute("aria-label", tr("chat.variant_next"));
+      nextBtn.disabled = Boolean(state.isStreaming || activeIdx >= totalVariants - 1);
+      nextBtn.appendChild(createSvgIcon("chevron-right", "ui-icon-xs"));
+      nextBtn.addEventListener("click", () => {
+        const rowEl = bar.closest(".message-row");
+        switchAssistantVariant(msg, activeIdx + 1, rowEl);
+      });
+
+      carousel.appendChild(prevBtn);
+      carousel.appendChild(counter);
+      carousel.appendChild(nextBtn);
+      bar.appendChild(carousel);
+    }
+
     const rawMsgModel =
       (msg.modelMeta && msg.modelMeta.model) ||
       (msg.model_meta && msg.model_meta.model) ||
@@ -6642,7 +6685,8 @@
       }
 
       if (!isStreamingThis && msg.content && msg.content.trim()) {
-        const speechKey = `msg_${msg.id || indexFallback}`;
+        const vIdx = Number(msg.active_variant_index ?? msg.activeVariantIndex ?? 0);
+        const speechKey = `msg_${msg.id || indexFallback}_v${Number.isFinite(vIdx) ? vIdx : 0}`;
         bubble.appendChild(buildAssistantActionsBar(msg, speechKey, contentDiv));
       }
     }
@@ -6652,9 +6696,247 @@
       const userActions = document.createElement("div");
       userActions.className = "user-message-actions";
       userActions.appendChild(createMessageCopyButton(() => msg.content));
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "msg-action-btn msg-edit-btn";
+      editBtn.title = tr("chat.edit_title");
+      editBtn.setAttribute("aria-label", tr("chat.edit_aria"));
+      editBtn.disabled = Boolean(state.isStreaming);
+      editBtn.appendChild(createSvgIcon("pencil", "ui-icon-xs"));
+      editBtn.addEventListener("click", () => {
+        openInlineUserMessageEditor(msg, bubble, userActions);
+      });
+      userActions.appendChild(editBtn);
+
       row.appendChild(userActions);
     }
     return row;
+  }
+
+  function openInlineUserMessageEditor(msg, bubble, userActions) {
+    if (state.isStreaming || !bubble || bubble.querySelector(".user-edit-form")) return;
+    const originalText = String(msg.content || "");
+    const existingChildren = Array.from(bubble.children);
+    const textChildren = existingChildren.filter(
+      (node) => !node.classList.contains("message-attachments")
+    );
+    textChildren.forEach((node) => node.classList.add("hidden"));
+    if (userActions) userActions.classList.add("hidden");
+
+    const form = document.createElement("div");
+    form.className = "user-edit-form";
+
+    const textarea = document.createElement("textarea");
+    textarea.className = "user-edit-textarea";
+    textarea.value = originalText;
+
+    const actions = document.createElement("div");
+    actions.className = "user-edit-actions";
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "user-edit-btn";
+    cancelBtn.textContent = tr("chat.edit_cancel");
+
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = "user-edit-btn user-edit-btn-primary";
+    saveBtn.textContent = tr("chat.edit_save_send");
+
+    const closeEditor = () => {
+      form.remove();
+      textChildren.forEach((node) => node.classList.remove("hidden"));
+      if (userActions) userActions.classList.remove("hidden");
+    };
+
+    const submitEdit = async () => {
+      const nextText = textarea.value.trim();
+      if (!nextText) {
+        showToast(tr("chat.edit_empty"));
+        textarea.focus();
+        return;
+      }
+      saveBtn.disabled = true;
+      cancelBtn.disabled = true;
+      await editUserMessageAndRegenerate(msg, nextText);
+    };
+
+    cancelBtn.addEventListener("click", closeEditor);
+    saveBtn.addEventListener("click", submitEdit);
+    textarea.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeEditor();
+      } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        submitEdit();
+      }
+    });
+
+    actions.appendChild(cancelBtn);
+    actions.appendChild(saveBtn);
+    form.appendChild(textarea);
+    form.appendChild(actions);
+    bubble.appendChild(form);
+    textarea.focus();
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+  }
+
+  async function switchAssistantVariant(msg, targetIndex, rowEl) {
+    if (state.isStreaming || !Array.isArray(msg.variants)) return;
+    if (targetIndex < 0 || targetIndex >= msg.variants.length) return;
+    const isIncognito = Boolean(state.isIncognito);
+
+    if (
+      state.activeSpeechMsgKey &&
+      msg.id &&
+      state.activeSpeechMsgKey.startsWith(`msg_${msg.id}`)
+    ) {
+      stopSpeech();
+    }
+
+    try {
+      if (!isIncognito && msg.id) {
+        const data = await apiJson(`/api/messages/${msg.id}/variant`, {
+          method: "PATCH",
+          body: JSON.stringify({ index: targetIndex }),
+        });
+        const updated = data && data.message ? data.message : null;
+        if (updated) {
+          msg.content = updated.content;
+          msg.modelMeta = updated.model_meta || null;
+          msg.model_meta = updated.model_meta || null;
+          msg.sources = Array.isArray(updated.sources) ? updated.sources : [];
+          msg.error = updated.error || null;
+          msg.variants = Array.isArray(updated.variants) ? updated.variants : msg.variants;
+          msg.active_variant_index = Number(updated.active_variant_index ?? targetIndex);
+        }
+      } else {
+        const chosen = msg.variants[targetIndex];
+        if (!chosen) return;
+        msg.content = String(chosen.content || "");
+        msg.modelMeta = chosen.model_meta || null;
+        msg.model_meta = chosen.model_meta || null;
+        msg.sources = Array.isArray(chosen.sources) ? chosen.sources : [];
+        msg.error = chosen.error || null;
+        msg.active_variant_index = targetIndex;
+      }
+
+      if (rowEl && rowEl.parentNode) {
+        const replacement = buildMessageRow(msg, false, 0);
+        rowEl.parentNode.replaceChild(replacement, rowEl);
+      } else {
+        renderActiveChat();
+      }
+    } catch (err) {
+      showToast((err && err.message) || tr("chat.variant_switch_err"));
+    }
+  }
+
+  async function editUserMessageAndRegenerate(targetMsg, newContent) {
+    if (!state.user || state.isStreaming) return;
+    const isIncognito = Boolean(state.isIncognito);
+    const targetMessagesList = isIncognito
+      ? state.incognitoMessages
+      : (state.activeChat && Array.isArray(state.activeChat.messages)
+          ? state.activeChat.messages
+          : null);
+    if (!targetMessagesList) return;
+
+    const msgIdx = targetMessagesList.findIndex(
+      (m) => m === targetMsg || (targetMsg && targetMsg.id && m && m.id === targetMsg.id)
+    );
+    if (msgIdx < 0) return;
+
+    stopSpeech();
+
+    try {
+      if (!isIncognito) {
+        if (!targetMsg.id) return;
+        await apiJson(`/api/messages/${targetMsg.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ content: newContent }),
+        });
+      }
+    } catch (err) {
+      showToast((err && err.message) || tr("chat.edit_err"));
+      renderActiveChat();
+      return;
+    }
+
+    targetMessagesList[msgIdx].content = newContent;
+    targetMessagesList.splice(msgIdx + 1);
+    renderActiveChat();
+
+    const priorIncognitoMessages = isIncognito
+      ? targetMessagesList
+          .filter((m) => m && (m.role === "user" || m.role === "assistant") && String(m.content || "").trim())
+          .map((m) => ({ role: m.role, content: m.content }))
+      : null;
+
+    const assistantMsg = {
+      id: null,
+      role: "assistant",
+      content: "",
+      thinkingText: "",
+      isThinkingStreamOpen: false,
+      requestedThinkingLevel: state.thinkingLevel,
+      modelMeta: null,
+      sources: [],
+      thinkingSteps: [],
+      variants: [],
+      active_variant_index: 0,
+      feedback: null,
+      error: null,
+    };
+    targetMessagesList.push(assistantMsg);
+    el.welcomeScreen.classList.add("hidden");
+
+    const assistantRow = buildMessageRow(assistantMsg, true, targetMessagesList.length);
+    el.messagesList.appendChild(assistantRow);
+    scrollToBottom(true);
+
+    const currentDomainsRaw = el.customDomainsInput
+      ? el.customDomainsInput.value
+      : state.customDomains;
+    state.customDomains = currentDomainsRaw;
+
+    const requestMode = state.mode === "manual" ? "manual" : "auto";
+    const thinkingValue =
+      requestMode === "manual" && state.manualModel === "ilkor-pro"
+        ? true
+        : Boolean(state.thinkingEnabled);
+
+    const requestBody = {
+      chat_id: isIncognito ? null : state.activeChatId,
+      message: null,
+      messages: priorIncognitoMessages,
+      incognito: isIncognito,
+      regenerate: true,
+      regenerate_message_id: null,
+      think: thinkingValue,
+      enable_thinking: thinkingValue,
+      thinking_level: state.thinkingLevel,
+      mode: requestMode,
+      model: requestMode === "manual" ? state.manualModel : null,
+      search_mode: state.searchMode,
+      search_presets:
+        state.searchMode === "targeted" ? [...state.selectedPresets] : [],
+      search_domains:
+        state.searchMode === "targeted" ? parseCustomDomains(currentDomainsRaw) : [],
+    };
+
+    await streamAssistantResponse({
+      requestBody,
+      assistantMsg,
+      assistantRow,
+      targetMessagesList,
+      isIncognito,
+      hasAttachedImages: false,
+      initialAllowThinkingBox: Boolean(thinkingValue) || state.searchMode !== "off",
+      requestMode,
+    });
   }
 
   function syncShareButtonsUI() {
@@ -7032,7 +7314,7 @@
     el.sendBtn.classList.toggle("hidden", isStreaming);
     el.stopBtn.classList.toggle("hidden", !isStreaming);
     el.sendBtn.disabled = isStreaming;
-    document.querySelectorAll(".msg-regen-btn, .msg-pro-retry-btn").forEach((btn) => {
+    document.querySelectorAll(".msg-regen-btn, .msg-pro-retry-btn, .msg-edit-btn").forEach((btn) => {
       btn.disabled = Boolean(isStreaming);
     });
   }
@@ -7452,6 +7734,45 @@
         if (doneData.message_id) {
           assistantMsg.id = doneData.message_id;
         }
+        if (Array.isArray(doneData.variants) && doneData.variants.length > 0) {
+          assistantMsg.variants = doneData.variants;
+          assistantMsg.active_variant_index = Number(
+            doneData.active_variant_index ?? doneData.variants.length - 1
+          );
+          delete assistantMsg._priorVariants;
+          delete assistantMsg._priorActiveIndex;
+        } else if (
+          Array.isArray(assistantMsg._priorVariants) &&
+          assistantMsg._priorVariants.length > 0
+        ) {
+          const hasTextNow = Boolean(String(assistantMsg.content || "").trim());
+          if (hasTextNow) {
+            const nextVariants = [
+              ...assistantMsg._priorVariants,
+              {
+                content: String(assistantMsg.content || ""),
+                model_meta: assistantMsg.modelMeta || null,
+                sources: Array.isArray(assistantMsg.sources) ? assistantMsg.sources : [],
+                error: assistantMsg.error || null,
+                created_at: new Date().toISOString(),
+              },
+            ];
+            assistantMsg.variants = nextVariants;
+            assistantMsg.active_variant_index = nextVariants.length - 1;
+          } else {
+            const fbIdx = Math.max(
+              0,
+              Math.min(
+                assistantMsg._priorVariants.length - 1,
+                Number(assistantMsg._priorActiveIndex ?? assistantMsg._priorVariants.length - 1)
+              )
+            );
+            assistantMsg.variants = assistantMsg._priorVariants;
+            assistantMsg.active_variant_index = fbIdx;
+          }
+          delete assistantMsg._priorVariants;
+          delete assistantMsg._priorActiveIndex;
+        }
         if (doneData.quota && state.user) {
           state.user.quota = doneData.quota;
           renderAccountCard();
@@ -7532,7 +7853,9 @@
     } catch (err) {
       if (err && err.name === "AbortError") {
         wasStoppedByUser = true;
-        if (!assistantMsg.content.trim()) {
+        const hasPriorVariants =
+          Array.isArray(assistantMsg._priorVariants) && assistantMsg._priorVariants.length > 0;
+        if (!assistantMsg.content.trim() && !hasPriorVariants) {
           assistantMsg.content = tr("chat.stopped_by_user");
         }
       } else {
@@ -7650,14 +7973,96 @@
           .map((step) => ({ ...step, done: true }));
       }
 
+      const priorVariantsOnEnd =
+        Array.isArray(assistantMsg._priorVariants) && assistantMsg._priorVariants.length > 0
+          ? assistantMsg._priorVariants
+          : null;
+      let restoredPriorVariant = false;
+      if (priorVariantsOnEnd && !receivedDoneEvent) {
+        const hasPartialText = Boolean(String(assistantMsg.content || "").trim());
+        if (!hasPartialText) {
+          const fallbackIdx = Math.max(
+            0,
+            Math.min(
+              priorVariantsOnEnd.length - 1,
+              Number(assistantMsg._priorActiveIndex ?? priorVariantsOnEnd.length - 1)
+            )
+          );
+          const restored = priorVariantsOnEnd[fallbackIdx];
+          assistantMsg.content = String((restored && restored.content) || "");
+          assistantMsg.modelMeta = (restored && restored.model_meta) || null;
+          assistantMsg.model_meta = assistantMsg.modelMeta;
+          assistantMsg.sources = Array.isArray(restored && restored.sources)
+            ? restored.sources
+            : [];
+          assistantMsg.error = (restored && restored.error) || null;
+          assistantMsg.thinkingText = "";
+          assistantMsg.thinkingInterrupted = false;
+          assistantMsg.streamInterrupted = false;
+          assistantMsg.variants = priorVariantsOnEnd;
+          assistantMsg.active_variant_index = fallbackIdx;
+          restoredPriorVariant = true;
+          const freshBadgeRow = createModelBadgeRow(assistantMsg.modelMeta);
+          badgeContainer.replaceWith(freshBadgeRow);
+          badgeContainer = freshBadgeRow;
+        } else {
+          const combined = [
+            ...priorVariantsOnEnd,
+            {
+              content: String(assistantMsg.content || ""),
+              model_meta: assistantMsg.modelMeta || null,
+              sources: Array.isArray(assistantMsg.sources) ? assistantMsg.sources : [],
+              error: assistantMsg.error || null,
+              created_at: new Date().toISOString(),
+            },
+          ];
+          assistantMsg.variants = combined;
+          assistantMsg.active_variant_index = combined.length - 1;
+        }
+        delete assistantMsg._priorVariants;
+        delete assistantMsg._priorActiveIndex;
+
+        if (!isIncognito && state.activeChatId) {
+          const syncChatId = state.activeChatId;
+          window.setTimeout(async () => {
+            if (state.isStreaming || state.activeChatId !== syncChatId) return;
+            try {
+              const latestChat = await apiJson(`/api/chats/${encodeURIComponent(syncChatId)}`);
+              const latestMsgs = Array.isArray(latestChat && latestChat.messages)
+                ? latestChat.messages
+                : [];
+              const lastDbMsg = latestMsgs[latestMsgs.length - 1];
+              if (lastDbMsg && lastDbMsg.role === "assistant") {
+                assistantMsg.id = lastDbMsg.id;
+                if (Array.isArray(lastDbMsg.variants) && lastDbMsg.variants.length > 0) {
+                  assistantMsg.variants = lastDbMsg.variants;
+                  assistantMsg.active_variant_index = Number(
+                    lastDbMsg.active_variant_index ?? lastDbMsg.variants.length - 1
+                  );
+                }
+                if (assistantMsg.content && assistantMsg.content.trim() && bubbleEl.isConnected) {
+                  const oldBar = bubbleEl.querySelector(".message-actions-bar");
+                  if (oldBar) oldBar.remove();
+                  const syncedIdx = Number(assistantMsg.active_variant_index ?? 0);
+                  const syncedKey = `msg_${assistantMsg.id}_v${Number.isFinite(syncedIdx) ? syncedIdx : 0}`;
+                  bubbleEl.appendChild(buildAssistantActionsBar(assistantMsg, syncedKey, contentEl));
+                }
+              }
+            } catch {
+              // Игнорируем фоновую синхронизацию ID после отмены
+            }
+          }, 180);
+        }
+      }
+
       contentEl.classList.remove("streaming-cursor");
       renderAssistantBubbleContent(
         bubbleEl,
         contentEl,
         assistantMsg.content,
         false,
-        assistantMsg.thinkingSteps,
-        currentExtraThinking(),
+        restoredPriorVariant ? [] : assistantMsg.thinkingSteps,
+        restoredPriorVariant ? null : currentExtraThinking(),
         assistantMsg.sources || [],
         currentThinkingLevel(),
         currentRequestedThinkingLevel()
@@ -7677,7 +8082,8 @@
       if (assistantMsg.content && assistantMsg.content.trim()) {
         const existingBar = bubbleEl.querySelector(".message-actions-bar");
         if (existingBar) existingBar.remove();
-        const speechKey = `msg_${assistantMsg.id || `${Date.now()}_${targetMessagesList.length}`}`;
+        const vIdx = Number(assistantMsg.active_variant_index ?? 0);
+        const speechKey = `msg_${assistantMsg.id || `${Date.now()}_${targetMessagesList.length}`}_v${Number.isFinite(vIdx) ? vIdx : 0}`;
         bubbleEl.appendChild(buildAssistantActionsBar(assistantMsg, speechKey, contentEl));
 
         if (state.lastInputWasVoice) {
@@ -7780,6 +8186,8 @@
       modelMeta: null,
       sources: [],
       thinkingSteps: [],
+      variants: [],
+      active_variant_index: 0,
       feedback: null,
       error: null,
     };
@@ -7951,6 +8359,25 @@
       : null;
 
     const targetMessageId = !isIncognito && targetMsg && targetMsg.id ? targetMsg.id : null;
+    const savedPriorVariants =
+      Array.isArray(targetMsg.variants) && targetMsg.variants.length > 0
+        ? targetMsg.variants.map((v) => ({ ...v }))
+        : [
+            {
+              content: String(targetMsg.content || ""),
+              model_meta: targetMsg.modelMeta || targetMsg.model_meta || null,
+              sources: Array.isArray(targetMsg.sources) ? [...targetMsg.sources] : [],
+              error: targetMsg.error || null,
+              created_at: targetMsg.created_at || new Date().toISOString(),
+            },
+          ];
+    const savedPriorActiveIndex = Math.max(
+      0,
+      Math.min(
+        savedPriorVariants.length - 1,
+        Number(targetMsg.active_variant_index ?? targetMsg.activeVariantIndex ?? savedPriorVariants.length - 1)
+      )
+    );
     targetMessagesList.splice(targetIdx);
     renderActiveChat();
 
@@ -7964,6 +8391,10 @@
       modelMeta: null,
       sources: [],
       thinkingSteps: [],
+      variants: [],
+      active_variant_index: 0,
+      _priorVariants: savedPriorVariants,
+      _priorActiveIndex: savedPriorActiveIndex,
       feedback: null,
       error: null,
     };

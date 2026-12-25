@@ -98,8 +98,56 @@ def normalize_legacy_model_meta(raw_meta: dict | None) -> dict | None:
     return meta
 
 
+def _normalize_message_variants(row: sqlite3.Row) -> tuple[list[dict], int]:
+    """Возвращает нормализованный список вариантов ответа ассистента и активный индекс."""
+    role = str(row["role"] or "")
+    if role != "assistant":
+        return [], 0
+
+    keys = set(row.keys())
+    raw_variants = _deserialize_json(row["variants"], None) if "variants" in keys else None
+    raw_active = row["active_variant_index"] if "active_variant_index" in keys else 0
+
+    variants: list[dict] = []
+    if isinstance(raw_variants, list):
+        for item in raw_variants:
+            if not isinstance(item, dict):
+                continue
+            v_meta = normalize_legacy_model_meta(item.get("model_meta"))
+            v_sources = item.get("sources")
+            variants.append(
+                {
+                    "content": str(item.get("content") or ""),
+                    "model_meta": v_meta,
+                    "sources": v_sources if isinstance(v_sources, list) else [],
+                    "error": item.get("error"),
+                    "created_at": str(item.get("created_at") or row["created_at"] or ""),
+                }
+            )
+
+    if not variants:
+        variants = [
+            {
+                "content": str(row["content"] or ""),
+                "model_meta": normalize_legacy_model_meta(_deserialize_json(row["model_meta"], None)),
+                "sources": _deserialize_json(row["sources"], []),
+                "error": row["error"],
+                "created_at": str(row["created_at"] or ""),
+            }
+        ]
+
+    try:
+        active_idx = int(raw_active or 0)
+    except (TypeError, ValueError):
+        active_idx = 0
+    if active_idx < 0 or active_idx >= len(variants):
+        active_idx = len(variants) - 1
+    return variants, active_idx
+
+
 def _row_to_message(row: sqlite3.Row) -> dict:
     raw_attachments = _deserialize_json(row["attachments"], [])
+    variants, active_idx = _normalize_message_variants(row)
     return {
         "id": row["id"],
         "chat_id": row["chat_id"],
@@ -110,6 +158,8 @@ def _row_to_message(row: sqlite3.Row) -> dict:
         "attachments": _sanitize_attachments_for_ui(raw_attachments),
         "feedback": row["feedback"],
         "error": row["error"],
+        "variants": variants,
+        "active_variant_index": active_idx,
         "created_at": row["created_at"],
     }
 
@@ -608,7 +658,7 @@ def get_chat(
 
         msg_rows = conn.execute(
             """
-            SELECT id, chat_id, role, content, model_meta, sources, attachments, feedback, error, created_at
+            SELECT id, chat_id, role, content, model_meta, sources, attachments, feedback, error, variants, active_variant_index, created_at
             FROM messages
             WHERE chat_id = ?
             ORDER BY id ASC;
@@ -956,11 +1006,53 @@ def add_message(
     db_path: Path | None = None,
     *,
     ignore_missing_chat: bool = False,
+    prior_variants: list[dict] | None = None,
+    restore_prior_only: bool = False,
 ) -> dict | None:
     """Добавляет сообщение в конкретный чат и обновляет время изменения чата."""
     now = _utc_now_iso()
-    meta_json = json.dumps(model_meta, ensure_ascii=False) if model_meta is not None else None
-    sources_json = json.dumps(sources, ensure_ascii=False) if sources else None
+    normalized_meta = normalize_legacy_model_meta(model_meta) if model_meta is not None else None
+    effective_content = content
+    effective_sources = sources or []
+    effective_error = error
+
+    variants_list: list[dict] = []
+    active_variant_index = 0
+    variants_json: str | None = None
+    if role == "assistant":
+        if prior_variants:
+            for prev in prior_variants:
+                if isinstance(prev, dict):
+                    variants_list.append(
+                        {
+                            "content": str(prev.get("content") or ""),
+                            "model_meta": normalize_legacy_model_meta(prev.get("model_meta")),
+                            "sources": prev.get("sources") if isinstance(prev.get("sources"), list) else [],
+                            "error": prev.get("error"),
+                            "created_at": str(prev.get("created_at") or now),
+                        }
+                    )
+        if restore_prior_only and variants_list:
+            last_prev = variants_list[-1]
+            effective_content = str(last_prev.get("content") or "")
+            normalized_meta = normalize_legacy_model_meta(last_prev.get("model_meta"))
+            effective_sources = last_prev.get("sources") if isinstance(last_prev.get("sources"), list) else []
+            effective_error = last_prev.get("error")
+        else:
+            variants_list.append(
+                {
+                    "content": effective_content,
+                    "model_meta": normalized_meta,
+                    "sources": effective_sources,
+                    "error": effective_error,
+                    "created_at": now,
+                }
+            )
+        active_variant_index = len(variants_list) - 1
+        variants_json = json.dumps(variants_list, ensure_ascii=False)
+
+    meta_json = json.dumps(normalized_meta, ensure_ascii=False) if normalized_meta is not None else None
+    sources_json = json.dumps(effective_sources, ensure_ascii=False) if effective_sources else None
     attachments_json = json.dumps(attachments, ensure_ascii=False) if attachments else None
 
     conn = _connect(db_path)
@@ -976,19 +1068,22 @@ def add_message(
             cursor = conn.execute(
                 """
                 INSERT INTO messages (
-                    chat_id, role, content, model_meta, sources, error, attachments, system_prompt, created_at
+                    chat_id, role, content, model_meta, sources, error, attachments, system_prompt,
+                    variants, active_variant_index, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 (
                     chat_id,
                     role,
-                    content,
+                    effective_content,
                     meta_json,
                     sources_json,
-                    error,
+                    effective_error,
                     attachments_json,
                     system_prompt,
+                    variants_json,
+                    active_variant_index,
                     now,
                 ),
             )
@@ -1004,12 +1099,14 @@ def add_message(
         "id": message_id,
         "chat_id": chat_id,
         "role": role,
-        "content": content,
-        "model_meta": model_meta,
-        "sources": sources or [],
+        "content": effective_content,
+        "model_meta": normalized_meta,
+        "sources": effective_sources,
         "attachments": attachments or [],
         "feedback": None,
-        "error": error,
+        "error": effective_error,
+        "variants": variants_list,
+        "active_variant_index": active_variant_index,
         "created_at": now,
     }
 
@@ -1048,7 +1145,7 @@ def _find_regeneration_plan(
 
     rows = conn.execute(
         """
-        SELECT id, role, content, attachments
+        SELECT id, role, content, attachments, model_meta, sources, error, variants, active_variant_index, created_at
         FROM messages
         WHERE chat_id = ?
         ORDER BY id ASC;
@@ -1059,6 +1156,7 @@ def _find_regeneration_plan(
     delete_from_id: int | None = None
     deleted_ids: list[int] = []
     remaining_rows = list(rows)
+    prior_variants: list[dict] = []
 
     if target_message_id is not None:
         target_idx = next(
@@ -1075,10 +1173,12 @@ def _find_regeneration_plan(
                 "chat_title": str(chat_row["title"]),
                 "error": "Целевой ответ ассистента для перегенерации не найден.",
             }
+        prior_variants, _ = _normalize_message_variants(rows[target_idx])
         delete_from_id = int(rows[target_idx]["id"])
         deleted_ids = [int(r["id"]) for r in rows[target_idx:]]
         remaining_rows = list(rows[:target_idx])
     elif rows and rows[-1]["role"] == "assistant":
+        prior_variants, _ = _normalize_message_variants(rows[-1])
         delete_from_id = int(rows[-1]["id"])
         deleted_ids = [int(rows[-1]["id"])]
         remaining_rows = list(rows[:-1])
@@ -1101,6 +1201,7 @@ def _find_regeneration_plan(
         "error": None,
         "delete_from_id": delete_from_id,
         "deleted_ids": deleted_ids,
+        "prior_variants": prior_variants,
         "last_user_message": {
             "id": int(last_user_row["id"]),
             "content": str(last_user_row["content"] or ""),
@@ -1148,6 +1249,145 @@ def prepare_chat_for_regeneration(
                     (now, chat_id),
                 )
             return plan
+    finally:
+        conn.close()
+
+
+def set_message_active_variant(
+    message_id: int,
+    variant_index: int,
+    user_id: int,
+    db_path: Path | str | None = None,
+) -> dict | None:
+    """Переключает активный вариант ответа ассистента и синхронизирует content/model_meta/sources."""
+    now = _utc_now_iso()
+    conn = _connect(db_path)
+    try:
+        with _immediate_tx(conn):
+            row = conn.execute(
+                """
+                SELECT m.id, m.chat_id, m.role, m.content, m.model_meta, m.sources,
+                       m.attachments, m.feedback, m.error, m.variants, m.active_variant_index, m.created_at
+                FROM messages m
+                JOIN chats c ON c.id = m.chat_id
+                WHERE m.id = ? AND c.user_id = ? AND m.role = 'assistant';
+                """,
+                (message_id, user_id),
+            ).fetchone()
+            if row is None:
+                return None
+
+            variants, _ = _normalize_message_variants(row)
+            if variant_index < 0 or variant_index >= len(variants):
+                raise ValueError("invalid_variant_index")
+
+            chosen = variants[variant_index]
+            meta_json = (
+                json.dumps(chosen.get("model_meta"), ensure_ascii=False)
+                if chosen.get("model_meta")
+                else None
+            )
+            sources_json = (
+                json.dumps(chosen.get("sources"), ensure_ascii=False)
+                if chosen.get("sources")
+                else None
+            )
+            variants_json = json.dumps(variants, ensure_ascii=False)
+
+            conn.execute(
+                """
+                UPDATE messages
+                SET content = ?,
+                    model_meta = ?,
+                    sources = ?,
+                    error = ?,
+                    variants = ?,
+                    active_variant_index = ?
+                WHERE id = ?;
+                """,
+                (
+                    str(chosen.get("content") or ""),
+                    meta_json,
+                    sources_json,
+                    chosen.get("error"),
+                    variants_json,
+                    int(variant_index),
+                    message_id,
+                ),
+            )
+            conn.execute(
+                "UPDATE chats SET updated_at = ? WHERE id = ?;",
+                (now, row["chat_id"]),
+            )
+            refreshed = conn.execute(
+                """
+                SELECT id, chat_id, role, content, model_meta, sources,
+                       attachments, feedback, error, variants, active_variant_index, created_at
+                FROM messages
+                WHERE id = ?;
+                """,
+                (message_id,),
+            ).fetchone()
+            return _row_to_message(refreshed) if refreshed is not None else None
+    finally:
+        conn.close()
+
+
+def edit_user_message_and_truncate(
+    message_id: int,
+    new_content: str,
+    user_id: int,
+    db_path: Path | str | None = None,
+) -> dict | None:
+    """Обновляет текст сообщения пользователя и удаляет все сообщения после него в этом чате."""
+    clean_content = str(new_content or "").strip()
+    if not clean_content:
+        raise ValueError("empty_content")
+
+    now = _utc_now_iso()
+    conn = _connect(db_path)
+    try:
+        with _immediate_tx(conn):
+            row = conn.execute(
+                """
+                SELECT m.id, m.chat_id, m.role
+                FROM messages m
+                JOIN chats c ON c.id = m.chat_id
+                WHERE m.id = ? AND c.user_id = ? AND m.role = 'user';
+                """,
+                (message_id, user_id),
+            ).fetchone()
+            if row is None:
+                return None
+
+            chat_id = str(row["chat_id"])
+            conn.execute(
+                "UPDATE messages SET content = ? WHERE id = ?;",
+                (clean_content, message_id),
+            )
+            del_cur = conn.execute(
+                "DELETE FROM messages WHERE chat_id = ? AND id > ?;",
+                (chat_id, message_id),
+            )
+            deleted_after = max(0, int(del_cur.rowcount or 0))
+            conn.execute(
+                "UPDATE chats SET updated_at = ? WHERE id = ?;",
+                (now, chat_id),
+            )
+            refreshed = conn.execute(
+                """
+                SELECT id, chat_id, role, content, model_meta, sources,
+                       attachments, feedback, error, variants, active_variant_index, created_at
+                FROM messages
+                WHERE id = ?;
+                """,
+                (message_id,),
+            ).fetchone()
+            return {
+                "chat_id": chat_id,
+                "message": _row_to_message(refreshed),
+                "deleted_after_count": deleted_after,
+            }
     finally:
         conn.close()
 

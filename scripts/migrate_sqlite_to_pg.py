@@ -156,6 +156,8 @@ TABLE_SPECS: list[tuple[str, list[tuple[str, Any]]]] = [
             ("attachments", None),
             ("system_prompt", None),
             ("feedback", None),
+            ("variants", None),
+            ("active_variant_index", 0),
             ("created_at", ""),
         ],
     ),
