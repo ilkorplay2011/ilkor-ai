@@ -49,7 +49,21 @@ _CSS_LINK_RE = re.compile(r"/static/css/style\.css(?:\?v=[^\"']*)?")
 _CHARTS_CSS_LINK_RE = re.compile(r"/static/css/charts\.css(?:\?v=[^\"']*)?")
 _SLIDES_CSS_LINK_RE = re.compile(r"/static/css/slides\.css(?:\?v=[^\"']*)?")
 _I18N_JS_LINK_RE = re.compile(r"/static/js/i18n\.js(?:\?v=[^\"']*)?")
-_JS_LINK_RE = re.compile(r"/static/js/app\.js(?:\?v=[^\"']*)?")
+_APP_MODULE_SCRIPTS: tuple[str, ...] = (
+    "state.js",
+    "auth.js",
+    "voice.js",
+    "render.js",
+    "sidebar.js",
+    "chat.js",
+    "export.js",
+    "app.js",
+)
+_APP_MODULE_LINK_RES: dict[str, re.Pattern[str]] = {
+    name: re.compile(rf"/static/js/{re.escape(name)}(?:\?v=[^\"']*)?")
+    for name in _APP_MODULE_SCRIPTS
+}
+_JS_LINK_RE = _APP_MODULE_LINK_RES["app.js"]
 _CHARTS_JS_LINK_RE = re.compile(r"/static/js/charts\.js(?:\?v=[^\"']*)?")
 _SLIDES_JS_LINK_RE = re.compile(r"/static/js/slides\.js(?:\?v=[^\"']*)?")
 _NO_CACHE_HEADERS = {
@@ -537,14 +551,15 @@ async def serve_shared_conversation(share_id: str, request: Request) -> HTMLResp
 
 @app.get("/", include_in_schema=False)
 async def serve_index() -> HTMLResponse:
-    """Отдаёт главную страницу SPA с актуальными версиями style.css, i18n.js и app.js."""
+    """Отдаёт главную страницу SPA с актуальными версиями style.css, i18n.js и JS-модулей."""
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     css_ver = (STATIC_DIR / "css" / "style.css").stat().st_mtime_ns
     i18n_ver = (STATIC_DIR / "js" / "i18n.js").stat().st_mtime_ns
-    js_ver = (STATIC_DIR / "js" / "app.js").stat().st_mtime_ns
     html = _CSS_LINK_RE.sub(f"/static/css/style.css?v={css_ver}", html)
     html = _I18N_JS_LINK_RE.sub(f"/static/js/i18n.js?v={i18n_ver}", html)
-    html = _JS_LINK_RE.sub(f"/static/js/app.js?v={js_ver}", html)
+    for script_name, pattern in _APP_MODULE_LINK_RES.items():
+        script_ver = (STATIC_DIR / "js" / script_name).stat().st_mtime_ns
+        html = pattern.sub(f"/static/js/{script_name}?v={script_ver}", html)
     return HTMLResponse(content=html, headers=_INDEX_SECURITY_HEADERS)
 
 

@@ -111,6 +111,26 @@ def _build_docx_bytes(
     return buf.getvalue()
 
 
+_APP_JS_MODULE_NAMES: tuple[str, ...] = (
+    "state.js",
+    "auth.js",
+    "voice.js",
+    "render.js",
+    "sidebar.js",
+    "chat.js",
+    "export.js",
+    "app.js",
+)
+
+
+def _read_app_js_bundle(repo_root: Path) -> str:
+    """Читает все модули основного чата в порядке подключения в index.html."""
+    js_dir = repo_root / "static" / "js"
+    return "\n".join(
+        (js_dir / name).read_text(encoding="utf-8") for name in _APP_JS_MODULE_NAMES
+    )
+
+
 class _FakeStreamResponse:
     def __init__(self, status_code: int, lines: list[str] | None = None, body: bytes = b"") -> None:
         self.status_code = status_code
@@ -379,18 +399,27 @@ class IlkorPortalTests(unittest.TestCase):
                 "Найдены незаменённые эмодзи в i18n.js",
             )
 
-            js_res = client.get(js_match.group(1))
-            self.assertEqual(js_res.status_code, 200)
-            self.assertIn("javascript", js_res.headers.get("content-type", ""))
-            self.assertIn("no-store", js_res.headers.get("cache-control", ""))
-            self.assertIn('DEFAULT_THEME = "cream"', js_res.text)
-            self.assertIn('"cream"', js_res.text)
-            self.assertIn('"nordic"', js_res.text)
-            self.assertIn('"amethyst"', js_res.text)
-            self.assertIsNone(
-                re.search(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]", js_res.text),
-                "Найдены незаменённые эмодзи в app.js",
-            )
+            js_bundle_parts: list[str] = []
+            for module_name in _APP_JS_MODULE_NAMES:
+                mod_match = re.search(
+                    rf'(/static/js/{re.escape(module_name)}\?v=\d+)',
+                    index_res.text,
+                )
+                self.assertIsNotNone(mod_match, f"Не найдена ссылка на {module_name} в index.html")
+                mod_res = client.get(mod_match.group(1))
+                self.assertEqual(mod_res.status_code, 200)
+                self.assertIn("javascript", mod_res.headers.get("content-type", ""))
+                self.assertIn("no-store", mod_res.headers.get("cache-control", ""))
+                self.assertIsNone(
+                    re.search(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]", mod_res.text),
+                    f"Найдены незаменённые эмодзи в {module_name}",
+                )
+                js_bundle_parts.append(mod_res.text)
+            js_bundle_text = "\n".join(js_bundle_parts)
+            self.assertIn('DEFAULT_THEME = "cream"', js_bundle_text)
+            self.assertIn('"cream"', js_bundle_text)
+            self.assertIn('"nordic"', js_bundle_text)
+            self.assertIn('"amethyst"', js_bundle_text)
 
     def test_i18n_trilingual_symmetry_and_georgian_support(self) -> None:
         node_bin = shutil.which("node")
@@ -480,7 +509,7 @@ console.log(JSON.stringify({
         self.assertEqual(payload["eventCount"], 2)
 
         html_text = html_path.read_text(encoding="utf-8")
-        app_js_text = app_js_path.read_text(encoding="utf-8")
+        app_js_text = _read_app_js_bundle(repo_root)
         html_keys = set(re.findall(r'data-i18n(?:-[a-z]+)?="([^"]+)"', html_text))
         js_keys = set(re.findall(r'\btr\(\s*"([^"]+)"', app_js_text))
         self.assertEqual(html_keys - en_keys, set())
@@ -6276,7 +6305,7 @@ console.log(JSON.stringify({
                 "Найдены эмодзи в pyodide-worker.js",
             )
 
-        app_text = app_js_path.read_text(encoding="utf-8")
+        app_text = _read_app_js_bundle(repo_root)
         for token in ("/static/js/pyodide-worker.js", "code-run-btn", "code-output-panel"):
             self.assertIn(token, app_text)
 
@@ -6458,7 +6487,7 @@ console.log(JSON.stringify({
         # 5. Симметричные i18n-ключи прерванного размышления на en, ru, ka + контракты app.js
         repo_root = Path(__file__).resolve().parent.parent
         i18n_text = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
-        app_text = (repo_root / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_text = _read_app_js_bundle(repo_root)
         for key in ("think.interrupted_limit", "think.interrupted_stream"):
             self.assertEqual(
                 i18n_text.count(f'"{key}"'),
@@ -6549,7 +6578,7 @@ console.log(JSON.stringify({
         i18n_path = repo_root / "static" / "js" / "i18n.js"
 
         worker_text = worker_path.read_text(encoding="utf-8")
-        app_text = app_path.read_text(encoding="utf-8")
+        app_text = _read_app_js_bundle(repo_root)
         i18n_text = i18n_path.read_text(encoding="utf-8")
 
         for token in (
@@ -7637,7 +7666,7 @@ console.log(JSON.stringify({
 
         repo_root = Path(__file__).resolve().parent.parent
         index_html = (repo_root / "static" / "index.html").read_text(encoding="utf-8")
-        app_js = (repo_root / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_js = _read_app_js_bundle(repo_root)
         charts_js = (repo_root / "static" / "js" / "charts.js").read_text(encoding="utf-8")
         slides_html = (repo_root / "static" / "slides.html").read_text(encoding="utf-8")
         slides_js = (repo_root / "static" / "js" / "slides.js").read_text(encoding="utf-8")
@@ -7799,7 +7828,7 @@ console.log(JSON.stringify({
     def test_chat_sidebar_order_stepwise_escalation_copy_contrast_and_chart_dedup(self) -> None:
         repo_root = Path(__file__).resolve().parent.parent
         index_html = (repo_root / "static" / "index.html").read_text(encoding="utf-8")
-        app_js = (repo_root / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_js = _read_app_js_bundle(repo_root)
         style_css = (repo_root / "static" / "css" / "style.css").read_text(encoding="utf-8")
         i18n_text = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
 
@@ -7859,7 +7888,7 @@ console.log(JSON.stringify({
 
         repo_root = Path(__file__).resolve().parent.parent
         style_css = (repo_root / "static" / "css" / "style.css").read_text(encoding="utf-8")
-        app_js = (repo_root / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_js = _read_app_js_bundle(repo_root)
 
         mobile_block = style_css[
             style_css.find("@media (max-width: 768px) {") : style_css.find("@media (hover: none) {")
@@ -7906,7 +7935,7 @@ console.log(JSON.stringify({
         import subprocess
 
         repo_root = Path(__file__).resolve().parent.parent
-        app_js = (repo_root / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_js = _read_app_js_bundle(repo_root)
         i18n_text = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
 
         for tok in (
@@ -8005,7 +8034,7 @@ console.log(JSON.stringify({
         repo_root = Path(__file__).resolve().parent.parent
         index_html = (repo_root / "static" / "index.html").read_text(encoding="utf-8")
         style_css = (repo_root / "static" / "css" / "style.css").read_text(encoding="utf-8")
-        app_js = (repo_root / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_js = _read_app_js_bundle(repo_root)
 
         self.assertNotIn("sidebar-footer", index_html)
         self.assertNotIn('id="ollama-status"', index_html)
@@ -8264,7 +8293,7 @@ console.log(JSON.stringify({
         repo_root = Path(__file__).resolve().parent.parent
         index_html = (repo_root / "static" / "index.html").read_text(encoding="utf-8")
         style_css = (repo_root / "static" / "css" / "style.css").read_text(encoding="utf-8")
-        app_js = (repo_root / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_js = _read_app_js_bundle(repo_root)
         i18n_js = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
 
         for token in (
@@ -8407,7 +8436,7 @@ console.log(JSON.stringify({
         # 3. Проверка JS splitThinkingAndContent и i18n без упоминания токенов
         repo_root = Path(__file__).resolve().parent.parent
         i18n_text = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
-        app_text = (repo_root / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_text = _read_app_js_bundle(repo_root)
         for line in i18n_text.splitlines():
             if '"think.interrupted_limit"' in line:
                 self.assertNotIn("токен", line.lower())
@@ -8539,7 +8568,7 @@ console.log(JSON.stringify({
         # 4. Контракты app.js и i18n.js по финальному заголовку блока мыслей
         repo_root = Path(__file__).resolve().parent.parent
         i18n_text = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
-        app_text = (repo_root / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_text = _read_app_js_bundle(repo_root)
         for key in ("think.shortened_heading", "think.heading_timed"):
             self.assertEqual(i18n_text.count(f'"{key}"'), 3, f"Ключ {key} должен быть переведён на en, ru и ka")
             self.assertIn(key, app_text)
@@ -8704,7 +8733,7 @@ console.log(JSON.stringify({
         repo_root = Path(__file__).resolve().parent.parent
         index_html = (repo_root / "static" / "index.html").read_text(encoding="utf-8")
         i18n_js = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
-        app_js = (repo_root / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_js = _read_app_js_bundle(repo_root)
         style_css = (repo_root / "static" / "css" / "style.css").read_text(encoding="utf-8")
 
         self.assertIn('data-i18n="thinking_depth.label_auto"', index_html)
@@ -9049,7 +9078,7 @@ console.log(JSON.stringify({
         # 4. Фронтенд и i18n: нет сырого "network error", есть локализация на 3 языках
         repo_root = Path(__file__).resolve().parent.parent
         i18n_js = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
-        app_js = (repo_root / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_js = _read_app_js_bundle(repo_root)
         self.assertEqual(i18n_js.count('"error.stream_connection_lost"'), 3)
         self.assertIn("error.stream_connection_lost", app_js)
 
@@ -9399,7 +9428,7 @@ console.log(JSON.stringify({
 
         # 3. Клиентский парсер app.js принимает content и text дословно без обрезки
         repo_root = Path(__file__).resolve().parent.parent
-        app_js = (repo_root / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_js = _read_app_js_bundle(repo_root)
         self.assertIn("parsed.data.content ?? parsed.data.text", app_js)
 
     def test_studios_thinking_depth_controls_and_backend_limits(self):
@@ -9724,7 +9753,7 @@ console.log(JSON.stringify({
 
         # 3. Проверка AbortController, think.stopped_heading и защиты от пустого блока во всех 3 фронтендах
         repo_root = Path(__file__).resolve().parent.parent
-        app_js = (repo_root / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        app_js = _read_app_js_bundle(repo_root)
         charts_js = (repo_root / "static" / "js" / "charts.js").read_text(encoding="utf-8")
         slides_js = (repo_root / "static" / "js" / "slides.js").read_text(encoding="utf-8")
         i18n_js = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
@@ -11330,8 +11359,8 @@ class FrontendStaticTests(unittest.TestCase):
             self.assertEqual(src.count(f'"{key}":'), 3, key)
 
     def test_stop_generation_keeps_controller_for_stream_cleanup(self) -> None:
-        js = (self.ROOT / "static" / "js" / "app.js").read_text(encoding="utf-8")
-        m = re.search(r"function stopGeneration\(\) \{(.*?)\n  \}", js, re.S)
+        js = (self.ROOT / "static" / "js" / "chat.js").read_text(encoding="utf-8")
+        m = re.search(r"function stopGeneration\(\) \{(.*?)\n\}", js, re.S)
         self.assertIsNotNone(m)
         self.assertNotIn("abortController = null", m.group(1))
 
