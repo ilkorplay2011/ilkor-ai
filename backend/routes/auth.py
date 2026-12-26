@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import time
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel
@@ -30,13 +31,16 @@ from backend.database import (
     create_user,
     delete_promo_code,
     delete_session,
+    get_admin_logs,
     get_admin_summary,
     get_global_limits,
+    get_user_by_id,
     get_user_by_username,
     get_user_with_stats,
     has_any_users,
     list_promo_codes,
     list_users_with_stats,
+    log_admin_action,
     parse_user_agent_device,
     redeem_promo_code,
     reset_user_daily_quota,
@@ -57,6 +61,33 @@ from config import (
 )
 
 router = APIRouter(prefix="/api", tags=["auth"])
+_audit_logger = logging.getLogger("ilkor.audit")
+
+
+async def _safe_record_admin_log(
+    request: Request,
+    admin: dict,
+    *,
+    action: str,
+    target_type: str = "",
+    target_id: str | int | None = None,
+    details: dict[str, Any] | str | None = None,
+) -> None:
+    """Безопасно пишет запись в admin_logs, не ломая основное действие при сбое БД."""
+    try:
+        await asyncio.to_thread(
+            log_admin_action,
+            admin_id=admin.get("id") if isinstance(admin, dict) else None,
+            admin_username=str((admin or {}).get("username") or ""),
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            details=details,
+            ip=get_client_ip(request),
+            db_path=request.app.state.db_path,
+        )
+    except Exception:
+        _audit_logger.exception("Не удалось записать аудит-лог действия %s", action)
 
 _USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.\-а-яА-ЯёЁ]{3,32}$")
 MIN_PASSWORD_LENGTH = config.MIN_PASSWORD_LENGTH
@@ -591,6 +622,7 @@ async def admin_change_role(
 ) -> dict:
     """Изменяет роль пользователя (user / admin)."""
     db_path = request.app.state.db_path
+    before = await asyncio.to_thread(get_user_by_id, user_id, db_path)
     try:
         updated = await asyncio.to_thread(
             update_user_role,
@@ -608,6 +640,18 @@ async def admin_change_role(
 
     if updated is None:
         raise HTTPException(status_code=404, detail="Пользователь не найден.")
+    await _safe_record_admin_log(
+        request,
+        admin,
+        action="user_role_update",
+        target_type="user",
+        target_id=str(user_id),
+        details={
+            "username": updated.get("username"),
+            "from": before.get("role") if before else None,
+            "to": updated.get("role"),
+        },
+    )
     global_limits = await asyncio.to_thread(get_global_limits, db_path)
     return {"user": serialize_user(updated, global_limits=global_limits)}
 
@@ -622,6 +666,7 @@ async def admin_patch_user(
     """Обновляет подписку, срок действия, лимиты, права доступа, роль и блокировку."""
     db_path = request.app.state.db_path
     fields = payload.model_fields_set
+    before = await asyncio.to_thread(get_user_by_id, user_id, db_path)
     try:
         updated = await asyncio.to_thread(
             admin_update_user,
@@ -663,6 +708,53 @@ async def admin_patch_user(
 
     if updated is None:
         raise HTTPException(status_code=404, detail="Пользователь не найден.")
+
+    tracked_fields = (
+        "role",
+        "plan",
+        "subscription_expires_at",
+        "custom_daily_limit",
+        "custom_model_limits",
+        "allow_pro",
+        "allow_web_search",
+        "allow_file_upload",
+        "is_blocked",
+        "email",
+    )
+    changes: dict[str, Any] = {}
+    for key in tracked_fields:
+        old_val = before.get(key) if before else None
+        new_val = updated.get(key)
+        if old_val != new_val:
+            changes[key] = {"from": old_val, "to": new_val}
+    if payload.extend_days:
+        changes["extend_days"] = payload.extend_days
+    if payload.permanent:
+        changes["permanent"] = True
+    if payload.reset_to_free:
+        changes["reset_to_free"] = True
+
+    changed_keys = set(changes.keys())
+    if changed_keys == {"is_blocked"}:
+        audit_action = "user_ban" if updated.get("is_blocked") else "user_unban"
+    elif changed_keys == {"role"}:
+        audit_action = "user_role_update"
+    elif changed_keys and changed_keys <= {"custom_daily_limit", "custom_model_limits"}:
+        audit_action = "user_quota_update"
+    else:
+        audit_action = "user_update"
+
+    await _safe_record_admin_log(
+        request,
+        admin,
+        action=audit_action,
+        target_type="user",
+        target_id=str(user_id),
+        details={
+            "username": updated.get("username"),
+            "changes": changes,
+        },
+    )
     global_limits = await asyncio.to_thread(get_global_limits, db_path)
     return {"user": serialize_user(updated, global_limits=global_limits, include_stats=True)}
 
@@ -671,13 +763,21 @@ async def admin_patch_user(
 async def admin_reset_user_quota(
     user_id: int,
     request: Request,
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
 ) -> dict:
     """Мгновенно сбрасывает суточный счётчик сообщений пользователя."""
     db_path = request.app.state.db_path
     updated = await asyncio.to_thread(reset_user_daily_quota, user_id, db_path)
     if updated is None:
         raise HTTPException(status_code=404, detail="Пользователь не найден.")
+    await _safe_record_admin_log(
+        request,
+        admin,
+        action="user_quota_reset",
+        target_type="user",
+        target_id=str(user_id),
+        details={"username": updated.get("username")},
+    )
     global_limits = await asyncio.to_thread(get_global_limits, db_path)
     return {"user": serialize_user(updated, global_limits=global_limits, include_stats=True)}
 
@@ -686,11 +786,12 @@ async def admin_reset_user_quota(
 async def admin_update_global_limits(
     payload: GlobalLimitsUpdateRequest,
     request: Request,
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
 ) -> dict:
     """Обновляет глобальные суточные лимиты сообщений по тарифам Free и Pro."""
     db_path = request.app.state.db_path
     fields = payload.model_fields_set
+    before_limits = await asyncio.to_thread(get_global_limits, db_path)
     try:
         updated = await asyncio.to_thread(
             update_global_limits,
@@ -705,6 +806,14 @@ async def admin_update_global_limits(
             status_code=400,
             detail=_ADMIN_ERROR_MESSAGES.get(err_key, "Некорректный лимит."),
         ) from exc
+    await _safe_record_admin_log(
+        request,
+        admin,
+        action="limits_update",
+        target_type="settings",
+        target_id="global_limits",
+        details={"from": before_limits, "to": updated},
+    )
     return {"global_limits": updated}
 
 
@@ -743,6 +852,19 @@ async def admin_create_promo(
             status_code=400,
             detail=_ADMIN_ERROR_MESSAGES.get(err_key, "Некорректные параметры промокода."),
         ) from exc
+    await _safe_record_admin_log(
+        request,
+        admin,
+        action="promo_create",
+        target_type="promo",
+        target_id=str(created.get("id")),
+        details={
+            "code": created.get("code"),
+            "plan": created.get("plan"),
+            "duration_days": created.get("duration_days"),
+            "max_uses": created.get("max_uses"),
+        },
+    )
     return {"promo": created}
 
 
@@ -750,10 +872,45 @@ async def admin_create_promo(
 async def admin_remove_promo(
     promo_id: int,
     request: Request,
-    _admin: dict = Depends(require_admin),
+    admin: dict = Depends(require_admin),
 ) -> dict:
     """Удаляет промокод по ID."""
-    deleted = await asyncio.to_thread(delete_promo_code, promo_id, request.app.state.db_path)
+    db_path = request.app.state.db_path
+    existing_promos = await asyncio.to_thread(list_promo_codes, db_path)
+    promo_code_str = next(
+        (str(p.get("code") or "") for p in existing_promos if int(p.get("id", -1)) == promo_id),
+        "",
+    )
+    deleted = await asyncio.to_thread(delete_promo_code, promo_id, db_path)
     if not deleted:
         raise HTTPException(status_code=404, detail="Промокод не найден.")
+    await _safe_record_admin_log(
+        request,
+        admin,
+        action="promo_delete",
+        target_type="promo",
+        target_id=str(promo_id),
+        details={"id": promo_id, "code": promo_code_str} if promo_code_str else {"id": promo_id},
+    )
     return {"deleted": True, "id": promo_id}
+
+
+@router.get("/admin/logs")
+async def admin_list_logs(
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    action: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    _admin: dict = Depends(require_admin),
+) -> dict:
+    """Возвращает журнал действий администраторов с фильтрацией и пагинацией."""
+    logs, total = await asyncio.to_thread(
+        get_admin_logs,
+        limit=limit,
+        offset=offset,
+        action=action,
+        search=q,
+        db_path=request.app.state.db_path,
+    )
+    return {"logs": logs, "total": total}

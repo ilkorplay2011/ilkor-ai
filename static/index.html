@@ -1601,6 +1601,9 @@
             <button class="admin-subtab-btn" type="button" data-admin-subtab="promos" data-i18n="admin.subtab_promos">
               Promo Codes
             </button>
+            <button class="admin-subtab-btn" type="button" data-admin-subtab="logs" data-i18n="admin.subtab_logs">
+              Audit Log
+            </button>
           </div>
 
           <!-- Subtab: Users -->
@@ -1695,6 +1698,75 @@
               </div>
             </form>
             <div id="admin-promos-list" class="admin-promos-list"></div>
+          </div>
+
+          <!-- Subtab: Audit Log -->
+          <div id="admin-subtab-logs" class="admin-subtab-pane hidden">
+            <div class="admin-logs-toolbar">
+              <select
+                id="admin-logs-action-filter"
+                class="admin-role-select"
+                aria-label="Filter by action"
+                data-i18n-aria-label="admin.logs_filter_action_aria"
+              >
+                <option value="all" data-i18n="admin.logs_action_all">All actions</option>
+                <option value="user_role_update" data-i18n="admin.logs_action_user_role_update">Role change</option>
+                <option value="user_update" data-i18n="admin.logs_action_user_update">User update</option>
+                <option value="user_quota_update" data-i18n="admin.logs_action_user_quota_update">User quota update</option>
+                <option value="user_quota_reset" data-i18n="admin.logs_action_user_quota_reset">Quota reset</option>
+                <option value="user_ban" data-i18n="admin.logs_action_user_ban">User block</option>
+                <option value="user_unban" data-i18n="admin.logs_action_user_unban">User unblock</option>
+                <option value="limits_update" data-i18n="admin.logs_action_limits_update">Global limits</option>
+                <option value="promo_create" data-i18n="admin.logs_action_promo_create">Promo created</option>
+                <option value="promo_delete" data-i18n="admin.logs_action_promo_delete">Promo deleted</option>
+              </select>
+              <input
+                id="admin-logs-search"
+                class="text-input admin-search-input"
+                type="search"
+                placeholder="Search admin, target, details, IP..."
+                aria-label="Search audit log"
+                data-i18n-placeholder="admin.logs_search_placeholder"
+                data-i18n-aria-label="admin.logs_search_aria"
+              />
+              <button
+                id="admin-logs-refresh-btn"
+                class="account-btn"
+                type="button"
+                data-i18n="admin.refresh"
+              >
+                Refresh
+              </button>
+            </div>
+            <div class="admin-logs-table-wrap">
+              <table class="admin-logs-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="admin.logs_col_time">Time</th>
+                    <th data-i18n="admin.logs_col_admin">Admin</th>
+                    <th data-i18n="admin.logs_col_action">Action</th>
+                    <th data-i18n="admin.logs_col_target">Target</th>
+                    <th data-i18n="admin.logs_col_details">Details</th>
+                    <th data-i18n="admin.logs_col_ip">IP</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-logs-list"></tbody>
+              </table>
+              <div id="admin-logs-empty" class="admin-logs-empty hidden" data-i18n="admin.logs_empty">
+                No audit log entries yet.
+              </div>
+            </div>
+            <div class="admin-logs-footer">
+              <span id="admin-logs-count" class="admin-logs-count"></span>
+              <button
+                id="admin-logs-load-more"
+                class="account-btn hidden"
+                type="button"
+                data-i18n="admin.logs_load_more"
+              >
+                Load more
+              </button>
+            </div>
           </div>
         </section>
       </div>

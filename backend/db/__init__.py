@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from backend.db.audit import (
+    get_admin_logs,
+    log_admin_action,
+)
 from backend.db.chats import (
     FOLDER_COLOR_PRESETS,
     add_message,
@@ -84,6 +88,9 @@ __all__ = [
     "get_connection",
     "hash_session_token",
     "init_db",
+    # audit
+    "get_admin_logs",
+    "log_admin_action",
     # users & sessions & admin
     "admin_update_user",
     "create_session",

@@ -35,6 +35,7 @@ SERIAL_TABLES: tuple[str, ...] = (
     "promo_redemptions",
     "global_memory",
     "messages",
+    "admin_logs",
 )
 
 # Спецификация таблиц в строгом порядке внешних ключей:
@@ -169,6 +170,20 @@ TABLE_SPECS: list[tuple[str, list[tuple[str, Any]]]] = [
             ("fact", ""),
             ("category", "general"),
             ("source_chat_id", None),
+            ("created_at", ""),
+        ],
+    ),
+    (
+        "admin_logs",
+        [
+            ("id", None),
+            ("admin_id", None),
+            ("admin_username", ""),
+            ("action", ""),
+            ("target_type", ""),
+            ("target_id", None),
+            ("details", None),
+            ("ip", ""),
             ("created_at", ""),
         ],
     ),

@@ -22,7 +22,7 @@ except ImportError:  # pragma: no cover - psycopg опционален для ч
     _pg_dict_row = None  # type: ignore[assignment]
 
 _PG_SERIAL_TABLES = frozenset(
-    {"users", "promo_codes", "promo_redemptions", "global_memory", "messages"}
+    {"users", "promo_codes", "promo_redemptions", "global_memory", "messages", "admin_logs"}
 )
 _INSERT_TABLE_RE = re.compile(
     r"^\s*INSERT\s+INTO\s+([a-zA-Z_][a-zA-Z0-9_]*)\b",
@@ -551,6 +551,33 @@ def _init_pg_db(conn: _PgConnectionWrapper) -> None:
             ON messages(chat_id, id);
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS admin_logs (
+                id SERIAL PRIMARY KEY,
+                admin_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                admin_username TEXT NOT NULL DEFAULT '',
+                action TEXT NOT NULL,
+                target_type TEXT NOT NULL DEFAULT '',
+                target_id TEXT,
+                details TEXT,
+                ip TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_admin_logs_created_at
+            ON admin_logs(created_at DESC, id DESC);
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_admin_logs_action
+            ON admin_logs(action, created_at DESC);
+            """
+        )
 
 
 def init_db(db_path: Path | str | None = None) -> Path | str:
@@ -878,6 +905,33 @@ def init_db(db_path: Path | str | None = None) -> Path | str:
                 """
                 CREATE INDEX IF NOT EXISTS idx_messages_chat_id
                 ON messages(chat_id, id);
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS admin_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    admin_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                    admin_username TEXT NOT NULL DEFAULT '',
+                    action TEXT NOT NULL,
+                    target_type TEXT NOT NULL DEFAULT '',
+                    target_id TEXT,
+                    details TEXT,
+                    ip TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_admin_logs_created_at
+                ON admin_logs(created_at DESC, id DESC);
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_admin_logs_action
+                ON admin_logs(action, created_at DESC);
                 """
             )
     finally:

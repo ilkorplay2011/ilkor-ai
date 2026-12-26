@@ -11,6 +11,10 @@
 from __future__ import annotations
 
 from backend.db import __all__ as _DB_PUBLIC_ALL
+from backend.db.audit import (
+    get_admin_logs,
+    log_admin_action,
+)
 from backend.db.chats import (
     FOLDER_COLOR_PRESETS,
     _HISTORY_CLOSE_THINK_RE,

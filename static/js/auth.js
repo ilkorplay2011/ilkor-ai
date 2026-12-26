@@ -358,7 +358,7 @@ async function redeemPromoCode(event) {
 }
 
 function switchAdminSubtab(subtab) {
-  state.adminSubtab = subtab === "promos" ? "promos" : "users";
+  state.adminSubtab = subtab === "promos" ? "promos" : subtab === "logs" ? "logs" : "users";
   el.adminSubtabButtons.forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.adminSubtab === state.adminSubtab);
   });
@@ -368,8 +368,13 @@ function switchAdminSubtab(subtab) {
   if (el.adminSubtabPromos) {
     el.adminSubtabPromos.classList.toggle("hidden", state.adminSubtab !== "promos");
   }
+  if (el.adminSubtabLogs) {
+    el.adminSubtabLogs.classList.toggle("hidden", state.adminSubtab !== "logs");
+  }
   if (state.adminSubtab === "promos") {
     loadAdminPromos();
+  } else if (state.adminSubtab === "logs") {
+    loadAdminLogs({ reset: true });
   }
 }
 
@@ -451,7 +456,11 @@ async function loadAdminOverview() {
 
 async function loadAdminDashboard() {
   if (!state.user || state.user.role !== "admin") return;
-  await Promise.all([loadAdminOverview(), loadAdminUsers(), loadAdminPromos()]);
+  const tasks = [loadAdminOverview(), loadAdminUsers(), loadAdminPromos()];
+  if (state.adminSubtab === "logs") {
+    tasks.push(loadAdminLogs({ reset: true }));
+  }
+  await Promise.all(tasks);
 }
 
 async function loadAdminUsers() {
@@ -1105,6 +1114,137 @@ async function submitCreatePromo(event) {
     loadAdminOverview();
   } catch (err) {
     showToast(err.message || tr("admin.err_create_promo"));
+  }
+}
+
+const ADMIN_LOGS_PAGE_SIZE = 30;
+
+function formatAdminLogActionLabel(action) {
+  const code = String(action || "").trim();
+  const key = `admin.logs_action_${code}`;
+  const translated = tr(key);
+  return translated !== key ? translated : code || "—";
+}
+
+function formatAdminLogDetails(details) {
+  if (details === null || details === undefined || details === "") return "—";
+  if (typeof details === "string") return details;
+  if (typeof details === "object") {
+    const parts = [];
+    if (details.username) parts.push(`@${details.username}`);
+    if (details.code) parts.push(String(details.code));
+    if (details.changes && typeof details.changes === "object") {
+      Object.entries(details.changes).forEach(([field, val]) => {
+        if (val && typeof val === "object" && ("from" in val || "to" in val)) {
+          parts.push(`${field}: ${JSON.stringify(val.from)} -> ${JSON.stringify(val.to)}`);
+        } else {
+          parts.push(`${field}: ${JSON.stringify(val)}`);
+        }
+      });
+    } else if ("from" in details && "to" in details) {
+      parts.push(`${JSON.stringify(details.from)} -> ${JSON.stringify(details.to)}`);
+    } else {
+      Object.entries(details).forEach(([k, v]) => {
+        if (k === "username" || k === "code" || v === null || v === undefined) return;
+        parts.push(`${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`);
+      });
+    }
+    return parts.length > 0 ? parts.join(" · ") : JSON.stringify(details);
+  }
+  return String(details);
+}
+
+function renderAdminLogs() {
+  if (!el.adminLogsList) return;
+  const logs = Array.isArray(state.adminLogs) ? state.adminLogs : [];
+  el.adminLogsList.textContent = "";
+
+  if (el.adminLogsEmpty) {
+    el.adminLogsEmpty.classList.toggle("hidden", logs.length > 0);
+  }
+
+  logs.forEach((entry) => {
+    const trEl = document.createElement("tr");
+
+    const timeTd = document.createElement("td");
+    timeTd.className = "admin-log-time";
+    timeTd.textContent = entry.created_at ? formatShortDateTime(entry.created_at) : "—";
+
+    const adminTd = document.createElement("td");
+    adminTd.className = "admin-log-admin";
+    adminTd.textContent = entry.admin_username || "system";
+
+    const actionTd = document.createElement("td");
+    const badge = document.createElement("span");
+    badge.className = "admin-log-action-badge";
+    badge.dataset.action = String(entry.action || "");
+    badge.textContent = formatAdminLogActionLabel(entry.action);
+    actionTd.appendChild(badge);
+
+    const targetTd = document.createElement("td");
+    targetTd.className = "admin-log-target";
+    const tType = String(entry.target_type || "").trim();
+    const tId = entry.target_id !== null && entry.target_id !== undefined ? String(entry.target_id) : "";
+    targetTd.textContent = tType && tId ? `${tType}:${tId}` : tType || tId || "—";
+
+    const detailsTd = document.createElement("td");
+    detailsTd.className = "admin-log-details";
+    const detailsStr = formatAdminLogDetails(entry.details);
+    detailsTd.textContent = detailsStr;
+    detailsTd.title = detailsStr;
+
+    const ipTd = document.createElement("td");
+    ipTd.className = "admin-log-ip";
+    ipTd.textContent = entry.ip || "—";
+
+    trEl.appendChild(timeTd);
+    trEl.appendChild(adminTd);
+    trEl.appendChild(actionTd);
+    trEl.appendChild(targetTd);
+    trEl.appendChild(detailsTd);
+    trEl.appendChild(ipTd);
+    el.adminLogsList.appendChild(trEl);
+  });
+
+  if (el.adminLogsCount) {
+    el.adminLogsCount.textContent = tr("admin.logs_count", {
+      shown: logs.length,
+      total: Number(state.adminLogsTotal || 0),
+    });
+  }
+  if (el.adminLogsLoadMoreBtn) {
+    const hasMore = logs.length < Number(state.adminLogsTotal || 0);
+    el.adminLogsLoadMoreBtn.classList.toggle("hidden", !hasMore);
+    el.adminLogsLoadMoreBtn.disabled = Boolean(state.adminLogsLoading);
+  }
+}
+
+async function loadAdminLogs({ reset = false } = {}) {
+  if (!state.user || state.user.role !== "admin") return;
+  if (state.adminLogsLoading) return;
+  state.adminLogsLoading = true;
+  if (el.adminLogsLoadMoreBtn) el.adminLogsLoadMoreBtn.disabled = true;
+
+  const offset = reset ? 0 : (Array.isArray(state.adminLogs) ? state.adminLogs.length : 0);
+  const params = new URLSearchParams();
+  params.set("limit", String(ADMIN_LOGS_PAGE_SIZE));
+  params.set("offset", String(offset));
+  const actionVal = el.adminLogsActionFilter ? el.adminLogsActionFilter.value : "all";
+  if (actionVal && actionVal !== "all") params.set("action", actionVal);
+  const qVal = el.adminLogsSearch ? el.adminLogsSearch.value.trim() : "";
+  if (qVal) params.set("q", qVal);
+
+  try {
+    const data = await apiJson(`/api/admin/logs?${params.toString()}`);
+    const pageLogs = Array.isArray(data.logs) ? data.logs : [];
+    state.adminLogs = reset ? pageLogs : [...(state.adminLogs || []), ...pageLogs];
+    state.adminLogsTotal = Number(data.total || 0);
+    renderAdminLogs();
+  } catch (err) {
+    showToast(err.message || tr("admin.logs_err_load"));
+  } finally {
+    state.adminLogsLoading = false;
+    if (el.adminLogsLoadMoreBtn) el.adminLogsLoadMoreBtn.disabled = false;
   }
 }
 

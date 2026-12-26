@@ -11427,6 +11427,158 @@ console.log(JSON.stringify({
             self.assertEqual(msg3["active_variant_index"], 2)
 
 
+    def test_admin_audit_logs_recording_filtering_pagination_and_access(self) -> None:
+        from backend.db.audit import log_admin_action
+
+        with TestClient(app) as client:
+            admin_reg = self._register(client, "audit_admin")
+            user_reg = self._register(client, "audit_member")
+            admin_headers = self._auth_headers(admin_reg["token"])
+            user_headers = self._auth_headers(user_reg["token"])
+            member_id = user_reg["user"]["id"]
+
+            # Обычный пользователь получает 403 на GET /api/admin/logs
+            forbidden = client.get("/api/admin/logs", headers=user_headers)
+            self.assertEqual(forbidden.status_code, 403)
+
+            # 1. Смена роли
+            r1 = client.patch(
+                f"/api/admin/users/{member_id}/role",
+                json={"role": "admin"},
+                headers=admin_headers,
+            )
+            self.assertEqual(r1.status_code, 200)
+            r1b = client.patch(
+                f"/api/admin/users/{member_id}/role",
+                json={"role": "user"},
+                headers=admin_headers,
+            )
+            self.assertEqual(r1b.status_code, 200)
+
+            # 2. Блокировка и разблокировка
+            r2 = client.patch(
+                f"/api/admin/users/{member_id}",
+                json={"is_blocked": True},
+                headers=admin_headers,
+            )
+            self.assertEqual(r2.status_code, 200)
+            r2b = client.patch(
+                f"/api/admin/users/{member_id}",
+                json={"is_blocked": False},
+                headers=admin_headers,
+            )
+            self.assertEqual(r2b.status_code, 200)
+
+            # 3. Сброс квоты
+            r3 = client.post(
+                f"/api/admin/users/{member_id}/reset-quota",
+                headers=admin_headers,
+            )
+            self.assertEqual(r3.status_code, 200)
+
+            # 4. Обновление глобальных лимитов
+            r4 = client.patch(
+                "/api/admin/settings/limits",
+                json={"free_daily_limit": 25},
+                headers=admin_headers,
+            )
+            self.assertEqual(r4.status_code, 200)
+
+            # 5. Создание и удаление промокода
+            r5 = client.post(
+                "/api/admin/promos",
+                json={"code": "AUDIT-TEST-30", "plan": "pro", "duration_days": 30, "max_uses": 5},
+                headers=admin_headers,
+            )
+            self.assertEqual(r5.status_code, 201)
+            promo_id = r5.json()["promo"]["id"]
+
+            r6 = client.delete(f"/api/admin/promos/{promo_id}", headers=admin_headers)
+            self.assertEqual(r6.status_code, 200)
+
+            # Проверка полного списка
+            all_res = client.get("/api/admin/logs?limit=50&offset=0", headers=admin_headers)
+            self.assertEqual(all_res.status_code, 200)
+            body = all_res.json()
+            self.assertEqual(body["total"], 8)
+            self.assertEqual(len(body["logs"]), 8)
+            actions_seen = {row["action"] for row in body["logs"]}
+            self.assertEqual(
+                actions_seen,
+                {
+                    "user_role_update",
+                    "user_ban",
+                    "user_unban",
+                    "user_quota_reset",
+                    "limits_update",
+                    "promo_create",
+                    "promo_delete",
+                },
+            )
+            for row in body["logs"]:
+                self.assertEqual(row["admin_username"], "audit_admin")
+                self.assertTrue(row["created_at"])
+
+            # Фильтр по action
+            ban_res = client.get("/api/admin/logs?action=user_ban", headers=admin_headers)
+            self.assertEqual(ban_res.status_code, 200)
+            self.assertEqual(ban_res.json()["total"], 1)
+            self.assertEqual(ban_res.json()["logs"][0]["target_id"], str(member_id))
+
+            # Поиск q
+            search_res = client.get("/api/admin/logs?q=AUDIT-TEST-30", headers=admin_headers)
+            self.assertEqual(search_res.status_code, 200)
+            self.assertEqual(search_res.json()["total"], 2)
+
+            # Пагинация
+            page1 = client.get("/api/admin/logs?limit=3&offset=0", headers=admin_headers).json()
+            page2 = client.get("/api/admin/logs?limit=3&offset=3", headers=admin_headers).json()
+            self.assertEqual(page1["total"], 8)
+            self.assertEqual(len(page1["logs"]), 3)
+            self.assertEqual(len(page2["logs"]), 3)
+            ids1 = {r["id"] for r in page1["logs"]}
+            ids2 = {r["id"] for r in page2["logs"]}
+            self.assertTrue(ids1.isdisjoint(ids2))
+
+            # Санитизация секретов в details
+            sanitized = log_admin_action(
+                admin_id=admin_reg["user"]["id"],
+                admin_username="audit_admin",
+                action="user_update",
+                target_type="user",
+                target_id=str(member_id),
+                details={"username": "audit_member", "password": "secret", "token": "abc"},
+                ip="127.0.0.1",
+                db_path=self._db_path,
+            )
+            self.assertEqual(sanitized["details"], {"username": "audit_member"})
+
+            # Безопасный сбой: ошибка записи в admin_logs не ломает основное действие админа
+            with patch("backend.routes.auth.log_admin_action", side_effect=RuntimeError("db down")):
+                res_safe = client.post(
+                    f"/api/admin/users/{member_id}/reset-quota",
+                    headers=admin_headers,
+                )
+                self.assertEqual(res_safe.status_code, 200)
+
+        # Проверка i18n-ключей на 3 языках (en, ru, ka)
+        repo_root = Path(__file__).resolve().parent.parent
+        i18n_src = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
+        for key in (
+            "admin.subtab_logs",
+            "admin.logs_action_all",
+            "admin.logs_col_time",
+            "admin.logs_col_admin",
+            "admin.logs_col_action",
+            "admin.logs_col_target",
+            "admin.logs_col_details",
+            "admin.logs_col_ip",
+            "admin.logs_empty",
+            "admin.logs_load_more",
+        ):
+            self.assertEqual(i18n_src.count(f'"{key}":'), 3, key)
+
+
 class FrontendStaticTests(unittest.TestCase):
     ROOT = Path(__file__).resolve().parent.parent
 

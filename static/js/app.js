@@ -375,6 +375,21 @@ function bindEvents() {
   if (el.adminPromoForm) {
     el.adminPromoForm.addEventListener("submit", submitCreatePromo);
   }
+  if (el.adminLogsActionFilter) {
+    el.adminLogsActionFilter.addEventListener("change", () => loadAdminLogs({ reset: true }));
+  }
+  if (el.adminLogsSearch) {
+    el.adminLogsSearch.addEventListener("input", () => {
+      clearTimeout(state.adminLogsSearchTimer);
+      state.adminLogsSearchTimer = setTimeout(() => loadAdminLogs({ reset: true }), 220);
+    });
+  }
+  if (el.adminLogsRefreshBtn) {
+    el.adminLogsRefreshBtn.addEventListener("click", () => loadAdminLogs({ reset: true }));
+  }
+  if (el.adminLogsLoadMoreBtn) {
+    el.adminLogsLoadMoreBtn.addEventListener("click", () => loadAdminLogs({ reset: false }));
+  }
   if (el.adminUserModalClose) {
     el.adminUserModalClose.addEventListener("click", closeAdminUserModal);
   }
@@ -561,6 +576,9 @@ function refreshLocalizedUI() {
     }
     if (Array.isArray(state.adminPromos) && state.user.role === "admin") {
       renderAdminPromos(state.adminPromos);
+    }
+    if (Array.isArray(state.adminLogs) && state.user.role === "admin") {
+      renderAdminLogs();
     }
     if (state.adminSelectedUser && el.adminUserModal && !el.adminUserModal.classList.contains("hidden")) {
       populateAdminUserModal(state.adminSelectedUser);
