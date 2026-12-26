@@ -349,7 +349,11 @@ async function redeemPromoCode(event) {
     el.promoRedeemMsg.classList.remove("hidden");
     showToast(successText);
   } catch (err) {
-    el.promoRedeemMsg.textContent = err.message || tr("sub.promo_err");
+    const localizedErr = resolveApiErrorMessage(
+      err && err.errorCode,
+      (err && err.message) || tr("sub.promo_err")
+    );
+    el.promoRedeemMsg.textContent = localizedErr || tr("sub.promo_err");
     el.promoRedeemMsg.classList.add("is-error");
     el.promoRedeemMsg.classList.remove("hidden");
   } finally {

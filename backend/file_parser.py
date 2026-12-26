@@ -19,10 +19,75 @@ from config import (
 )
 
 _OLE2_HEADER = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+_ZIP_MAGIC_PREFIXES = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+_JPEG_MAGIC = b"\xff\xd8\xff"
+_GIF_MAGIC_PREFIXES = (b"GIF87a", b"GIF89a")
 MAX_PDF_PAGES = 100
 MAX_PDF_EXTRACTED_CHARS = MAX_EXTRACTED_CHARS_PER_FILE + 2048
 MAX_ZIP_TOTAL_ENTRIES = 500
 MAX_ZIP_NESTED_DOCX_UNCOMPRESSED_BYTES = MAX_DOCX_UNCOMPRESSED_BYTES
+
+
+def validate_magic_bytes(ext: str, raw: bytes) -> None:
+    """Проверяет сигнатуру (magic bytes) бинарного файла, чтобы отсечь подмену расширения до парсера."""
+    norm_ext = (ext or "").strip().lower()
+    if not norm_ext or not raw:
+        return
+    if norm_ext == ".pdf":
+        if not raw.lstrip().startswith(b"%PDF-"):
+            raise FileParseError(
+                "Содержимое файла не соответствует формату PDF (некорректная сигнатура).",
+                status_code=400,
+            )
+        return
+    if norm_ext == ".docx":
+        if raw.startswith(_OLE2_HEADER):
+            raise FileParseError(
+                "DOCX-файл защищён паролем или зашифрован и не может быть прочитан.",
+                status_code=400,
+            )
+        if not raw.startswith(_ZIP_MAGIC_PREFIXES):
+            raise FileParseError(
+                "Не удалось прочитать DOCX-файл: файл повреждён или имеет некорректный формат.",
+                status_code=400,
+            )
+        return
+    if norm_ext in {".zip", ".xlsx", ".pptx"}:
+        if not raw.startswith(_ZIP_MAGIC_PREFIXES):
+            raise FileParseError(
+                f"Содержимое файла не соответствует формату {norm_ext.upper()} (некорректная сигнатура).",
+                status_code=400,
+            )
+        return
+    if norm_ext == ".png":
+        if not raw.startswith(_PNG_MAGIC):
+            raise FileParseError(
+                "Содержимое файла не соответствует формату PNG (некорректная сигнатура).",
+                status_code=400,
+            )
+        return
+    if norm_ext in {".jpg", ".jpeg"}:
+        if not raw.startswith(_JPEG_MAGIC):
+            raise FileParseError(
+                "Содержимое файла не соответствует формату JPEG (некорректная сигнатура).",
+                status_code=400,
+            )
+        return
+    if norm_ext == ".gif":
+        if not raw.startswith(_GIF_MAGIC_PREFIXES):
+            raise FileParseError(
+                "Содержимое файла не соответствует формату GIF (некорректная сигнатура).",
+                status_code=400,
+            )
+        return
+    if norm_ext == ".webp":
+        if not (len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"):
+            raise FileParseError(
+                "Содержимое файла не соответствует формату WebP (некорректная сигнатура).",
+                status_code=400,
+            )
+        return
 
 _ZIP_TEXT_EXTENSIONS = {
     ".py",
@@ -290,8 +355,10 @@ def _extract_zip_text(archive_name: str, raw: bytes) -> tuple[str, list[str]]:
             if inner_ext == ".json":
                 content = _extract_json_text(member_bytes)
             elif inner_ext == ".pdf":
+                validate_magic_bytes(".pdf", member_bytes)
                 content = _extract_pdf_text(member_bytes)
             elif inner_ext == ".docx":
+                validate_magic_bytes(".docx", member_bytes)
                 remaining_docx_budget = (
                     MAX_ZIP_NESTED_DOCX_UNCOMPRESSED_BYTES - total_nested_docx_uncompressed
                 )
@@ -342,6 +409,8 @@ def extract_file_text(filename: str, raw_bytes: bytes) -> dict:
             f"Файл «{safe_name}» слишком большой (лимит {max_mb} МБ).",
             status_code=413,
         )
+
+    validate_magic_bytes(ext, raw_bytes)
 
     files_inside: list[str] = []
     if ext in {".py", ".txt", ".md"}:

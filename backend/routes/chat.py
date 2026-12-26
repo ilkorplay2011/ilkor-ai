@@ -105,8 +105,34 @@ router = APIRouter(prefix="/api", tags=["chat"])
 SSE_HEARTBEAT_INTERVAL_SECONDS = 3.0
 SSE_KEEPALIVE_COMMENT = ": ping\n\n"
 CHAT_GENERATION_DEADLINE_SECONDS = 300.0
+MAX_CONCURRENT_GENERATIONS_PER_USER = 1
 _HB_END = object()
 _HB_ERR = object()
+
+
+def _acquire_user_generation_slot(app_obj, user_id: int) -> bool:
+    """Атомарно (в рамках event loop) резервирует слот активной генерации для user_id."""
+    active_map = getattr(app_obj.state, "user_active_generations", None)
+    if not isinstance(active_map, dict):
+        active_map = {}
+        app_obj.state.user_active_generations = active_map
+    current = int(active_map.get(user_id, 0))
+    if current >= max(1, int(MAX_CONCURRENT_GENERATIONS_PER_USER)):
+        return False
+    active_map[user_id] = current + 1
+    return True
+
+
+def _release_user_generation_slot(app_obj, user_id: int) -> None:
+    """Освобождает слот активной генерации пользователя."""
+    active_map = getattr(app_obj.state, "user_active_generations", None)
+    if not isinstance(active_map, dict):
+        return
+    next_val = int(active_map.get(user_id, 0)) - 1
+    if next_val <= 0:
+        active_map.pop(user_id, None)
+    else:
+        active_map[user_id] = next_val
 
 
 async def _stream_with_sse_heartbeat(
@@ -492,6 +518,28 @@ async def chat_stream(
         max_requests=config.RATE_LIMIT_CHAT_PER_MIN,
         message="Слишком много запросов к чату. Подождите немного и попробуйте снова.",
     )
+    if not _acquire_user_generation_slot(request.app, int(user["id"])):
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "error_code": "too_many_concurrent_streams",
+                "error": "У вас уже выполняется генерация ответа. Дождитесь её завершения или остановите текущий поток.",
+            },
+        )
+    user_slot_handed_to_stream = False
+    try:
+        return await _chat_stream_inner(request, payload, user)
+    except BaseException:
+        if not user_slot_handed_to_stream:
+            _release_user_generation_slot(request.app, int(user["id"]))
+        raise
+
+
+async def _chat_stream_inner(
+    request: Request,
+    payload: ChatRequest,
+    user: dict,
+) -> StreamingResponse:
     db_path = request.app.state.db_path
     if payload.mode == "manual" and is_ultra_model_id(payload.model):
         raise HTTPException(
@@ -1904,6 +1952,7 @@ async def chat_stream(
             if acquired_ollama_sem:
                 acquired_ollama_sem = False
                 ollama_sem.release()
+            _release_user_generation_slot(request.app, int(user["id"]))
             request.app.state.active_generations = max(
                 0, getattr(request.app.state, "active_generations", 1) - 1
             )

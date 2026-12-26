@@ -390,9 +390,13 @@ async function speakText(text, speechKey = "__test__", options = {}) {
 
     if (!response.ok) {
       let detail = tr("tts.err_http", { status: response.status });
+      let errorCode = "";
       const bodyText = await response.text();
       try {
         const errJson = JSON.parse(bodyText);
+        if (errJson && typeof errJson.error_code === "string") {
+          errorCode = errJson.error_code.trim();
+        }
         if (errJson && typeof errJson.detail === "string" && errJson.detail) {
           detail = errJson.detail;
         } else if (errJson && typeof errJson.error === "string" && errJson.error) {
@@ -406,6 +410,10 @@ async function speakText(text, speechKey = "__test__", options = {}) {
         if (bodyText && bodyText.trim()) {
           detail = bodyText.trim();
         }
+      }
+      if (errorCode && typeof resolveApiErrorMessage === "function") {
+        const translated = resolveApiErrorMessage(errorCode, detail);
+        if (translated) detail = translated;
       }
       console.warn("[TTS] /api/tts returned error:", response.status, detail);
       throw new Error(detail);

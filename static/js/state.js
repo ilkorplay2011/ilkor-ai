@@ -1120,6 +1120,24 @@ function normalizeErrorDetail(raw) {
   return String(raw);
 }
 
+function resolveApiErrorMessage(errorCode, fallbackMessage = "") {
+  const cleanCode = String(errorCode || "").trim();
+  const dictMap = typeof window !== "undefined" ? window.TRANSLATIONS : null;
+  if (cleanCode && dictMap) {
+    const lang = currentLang();
+    for (const prefix of ["api.errors.", "auth.errors."]) {
+      const key = `${prefix}${cleanCode}`;
+      if (
+        (dictMap[lang] && Object.prototype.hasOwnProperty.call(dictMap[lang], key)) ||
+        (dictMap.en && Object.prototype.hasOwnProperty.call(dictMap.en, key))
+      ) {
+        return tr(key);
+      }
+    }
+  }
+  return String(fallbackMessage || "").trim();
+}
+
 async function apiJson(url, options = {}) {
   const isFormData = options.body instanceof FormData;
   const headers = isFormData
@@ -1152,6 +1170,10 @@ async function apiJson(url, options = {}) {
       }
     } catch {
       // Ignore JSON parse errors
+    }
+    if (errorCode) {
+      const translated = resolveApiErrorMessage(errorCode, detail);
+      if (translated) detail = translated;
     }
     if (
       response.status === 403 &&

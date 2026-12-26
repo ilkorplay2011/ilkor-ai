@@ -530,21 +530,31 @@ async function streamAssistantResponse({
     if (!response.ok || !response.body) {
       let detail = tr("error.http_server", { status: response.status });
       if (response.status === 413) detail = tr("error.payload_too_large");
+      let errorCode = "";
       try {
         const errJson = await response.json();
+        if (errJson && typeof errJson.error_code === "string") {
+          errorCode = errJson.error_code.trim();
+        }
         if (errJson.detail) detail = normalizeErrorDetail(errJson.detail);
       } catch {
         // Keep fallback error message
       }
-      if (response.status === 429 && currentLang() !== "ru" && /[\u0400-\u04FF]/.test(String(detail))) {
+      if (errorCode) {
+        const translated = resolveApiErrorMessage(errorCode, detail);
+        if (translated) detail = translated;
+      }
+      if (!errorCode && response.status === 429 && currentLang() !== "ru" && /[\u0400-\u04FF]/.test(String(detail))) {
         detail = tr("error.quota_exhausted");
       }
       if (response.status === 403) {
-        if (currentLang() !== "ru" && /[\u0400-\u04FF]/.test(String(detail)) && String(detail).includes("Pro")) {
+        if (!errorCode && currentLang() !== "ru" && /[\u0400-\u04FF]/.test(String(detail)) && String(detail).includes("Pro")) {
           detail = tr("model.pro_restricted_toast");
         }
         showToast(detail);
-        openSettingsModal("subscription");
+        if (!errorCode || errorCode === "pro_access_required") {
+          openSettingsModal("subscription");
+        }
       } else if (response.status === 429) {
         showToast(detail);
       }

@@ -822,6 +822,71 @@ class AuditPass1Tests(unittest.TestCase):
             self.assertEqual(p_body.get("error_code"), "promo_not_found")
             self.assertTrue(p_body.get("detail"))
 
+    def test_per_user_concurrent_sse_stream_limit_and_release(self) -> None:
+        user = create_user("stream_lim_u", hash_password("StrongPass123"), self.db_path)
+        with TestClient(app) as client:
+            app.state.db_path = self.db_path
+            login = client.post(
+                "/api/auth/login",
+                json={"username": "stream_lim_u", "password": "StrongPass123"},
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(login.status_code, 200)
+
+            # 1. Имитируем уже активную генерацию для этого user_id -> второй запрос получает 429
+            app.state.user_active_generations = {int(user["id"]): 1}
+            try:
+                r_dup = client.post(
+                    "/api/chat",
+                    json={"message": "Вторая вкладка", "mode": "manual", "model": FLASH_MODEL_ID},
+                    headers={"Origin": "http://testserver"},
+                )
+                self.assertEqual(r_dup.status_code, 429)
+                self.assertEqual(r_dup.json().get("error_code"), "too_many_concurrent_streams")
+            finally:
+                app.state.user_active_generations = {}
+
+            # 2. После завершения стрима (даже с ошибкой) слот освобождается в finally
+            async def _ok_stream(*_args, **_kwargs):
+                yield {"type": "token", "content": "Готово"}
+                yield {"type": "done", "done_reason": "stop"}
+
+            with patch.object(chat_route, "stream_chat_completion", side_effect=_ok_stream):
+                r_ok = client.post(
+                    "/api/chat",
+                    json={"message": "Первая вкладка", "mode": "manual", "model": FLASH_MODEL_ID},
+                    headers={"Origin": "http://testserver"},
+                )
+                self.assertEqual(r_ok.status_code, 200)
+                self.assertEqual(
+                    getattr(app.state, "user_active_generations", {}).get(int(user["id"]), 0),
+                    0,
+                )
+
+    def test_magic_bytes_rejects_spoofed_extensions(self) -> None:
+        # 1. Подмена расширения для PDF, ZIP, DOCX отклоняется до парсера
+        for fname, raw in (
+            ("spoofed.pdf", b"This is plain text disguised as PDF"),
+            ("spoofed.zip", b"Not a zip archive"),
+            ("spoofed.docx", b"<html>not a docx</html>"),
+        ):
+            with self.assertRaises(file_parser.FileParseError) as ctx:
+                file_parser.extract_file_text(fname, raw)
+            self.assertEqual(ctx.exception.status_code, 400)
+
+        # 2. Проверка сигнатур изображений и офисных форматов
+        for ext in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".xlsx", ".pptx"):
+            with self.assertRaises(file_parser.FileParseError):
+                file_parser.validate_magic_bytes(ext, b"PLAIN_TEXT_NOT_BINARY")
+
+        # 3. Валидные сигнатуры проходят проверку без ошибок
+        file_parser.validate_magic_bytes(".pdf", b"%PDF-1.7\n...")
+        file_parser.validate_magic_bytes(".zip", b"PK\x03\x04...")
+        file_parser.validate_magic_bytes(".png", b"\x89PNG\r\n\x1a\n...")
+        file_parser.validate_magic_bytes(".jpg", b"\xff\xd8\xff\xe0...")
+        file_parser.validate_magic_bytes(".gif", b"GIF89a...")
+        file_parser.validate_magic_bytes(".webp", b"RIFF\x00\x00\x00\x00WEBP...")
+
 
 if __name__ == "__main__":
     unittest.main()
