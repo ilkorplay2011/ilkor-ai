@@ -7,7 +7,7 @@
 // ==========================================================================
 function populateVoices() {
   const voices = getEdgeTtsVoices();
-  [el.ttsVoiceSelect, el.ttsQuickVoice].forEach((selectEl) => {
+  [el.ttsQuickVoice].forEach((selectEl) => {
     if (!selectEl) return;
     selectEl.innerHTML = "";
     voices.forEach((voice) => {
@@ -66,17 +66,6 @@ function syncSpeechButtonsUI() {
     el.ttsPauseBtn.disabled = Boolean(
       state.ttsLoadingMsgKey || (!state.ttsAudio && !state.ttsUtterance)
     );
-  }
-
-  if (el.ttsTestBtn) {
-    const testLoading = state.ttsLoadingMsgKey === "__test__";
-    el.ttsTestBtn.disabled = testLoading;
-    el.ttsTestBtn.setAttribute("aria-busy", testLoading ? "true" : "false");
-    if (testLoading) {
-      setButtonIconText(el.ttsTestBtn, "loader-2", tr("tts.synthesizing_short"), "ui-icon-xs ui-icon-spin");
-    } else {
-      setButtonIconText(el.ttsTestBtn, "volume-2", tr("tts.test_voice"), "ui-icon-xs");
-    }
   }
 
   document.querySelectorAll(".tts-btn").forEach((btn) => {

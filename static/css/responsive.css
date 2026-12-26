@@ -158,13 +158,16 @@
     padding: var(--space-3) var(--space-4);
   }
 
-  .modal-card .modal-tabs {
-    margin: var(--space-2) var(--space-4) 0;
+  .settings-nav-bar {
+    padding: var(--space-2) var(--space-4) 0;
   }
 
-  .modal-tab-btn {
-    flex: 1 1 auto;
-    padding: 6px var(--space-2);
+  .settings-nav-dropdown {
+    max-width: none;
+  }
+
+  .settings-nav-menu {
+    width: 100%;
   }
 
   .modal-body {

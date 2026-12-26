@@ -111,6 +111,44 @@ function refreshAuthErrorText() {
   );
 }
 
+function setPasswordToggleState(btn, visible) {
+  if (!btn) return;
+  const inputId = btn.dataset.passwordToggle;
+  const input = inputId ? document.getElementById(inputId) : null;
+  const isVisible = Boolean(visible);
+  if (input) {
+    input.type = isVisible ? "text" : "password";
+  }
+  btn.classList.toggle("is-visible", isVisible);
+  btn.setAttribute("aria-pressed", isVisible ? "true" : "false");
+  const labelKey = isVisible ? "password.hide" : "password.show";
+  btn.setAttribute("data-i18n-aria-label", labelKey);
+  btn.setAttribute("aria-label", tr(labelKey));
+}
+
+function togglePasswordVisibility(btn) {
+  if (!btn) return;
+  const isCurrentlyVisible = btn.classList.contains("is-visible");
+  setPasswordToggleState(btn, !isCurrentlyVisible);
+}
+
+function resetPasswordVisibility(rootEl = document) {
+  if (!rootEl || typeof rootEl.querySelectorAll !== "function") return;
+  rootEl.querySelectorAll(".password-toggle-btn[data-password-toggle]").forEach((btn) => {
+    setPasswordToggleState(btn, false);
+  });
+}
+
+function refreshPasswordToggleLabels() {
+  if (!Array.isArray(el.passwordToggleButtons)) return;
+  el.passwordToggleButtons.forEach((btn) => {
+    const isVisible = btn.classList.contains("is-visible");
+    const labelKey = isVisible ? "password.hide" : "password.show";
+    btn.setAttribute("data-i18n-aria-label", labelKey);
+    btn.setAttribute("aria-label", tr(labelKey));
+  });
+}
+
 function openAuthModal(tab) {
   state.authMode = tab === "register" ? "register" : "login";
   el.authTabButtons.forEach((btn) => {
@@ -134,6 +172,7 @@ function openAuthModal(tab) {
     "hidden",
     !(state.authMode === "register" && !state.hasUsers)
   );
+  resetPasswordVisibility(el.authForm);
   clearAuthError();
   el.authOverlay.classList.remove("hidden");
   el.authUsername.focus();
@@ -142,6 +181,7 @@ function openAuthModal(tab) {
 function closeAuthModal() {
   el.authOverlay.classList.add("hidden");
   el.authPassword.value = "";
+  resetPasswordVisibility(el.authForm);
   clearAuthError();
 }
 
@@ -1255,38 +1295,142 @@ async function loadAdminLogs({ reset = false } = {}) {
 // ==========================================================================
 // 3. МОДАЛЬНОЕ ОКНО НАСТРОЕК И ГЛОБАЛЬНАЯ ПАМЯТЬ
 // ==========================================================================
+function openSettingsNavMenu() {
+  if (!el.settingsNavMenu || !el.settingsNavTrigger) return;
+  state.settingsNavOpen = true;
+  el.settingsNavMenu.classList.remove("hidden");
+  el.settingsNavTrigger.setAttribute("aria-expanded", "true");
+  if (el.settingsNavDropdown) el.settingsNavDropdown.classList.add("open");
+}
+
+function closeSettingsNavMenu() {
+  state.settingsNavOpen = false;
+  if (el.settingsNavMenu) el.settingsNavMenu.classList.add("hidden");
+  if (el.settingsNavTrigger) el.settingsNavTrigger.setAttribute("aria-expanded", "false");
+  if (el.settingsNavDropdown) el.settingsNavDropdown.classList.remove("open");
+}
+
+function toggleSettingsNavMenu(event) {
+  if (event) event.stopPropagation();
+  if (state.settingsNavOpen) {
+    closeSettingsNavMenu();
+  } else {
+    openSettingsNavMenu();
+  }
+}
+
+function updateSettingsNavTrigger(tabName) {
+  const items = Array.isArray(el.settingsNavItems) ? el.settingsNavItems : [];
+  const activeItem =
+    items.find((btn) => btn.dataset.settingsTab === tabName) || items[0];
+  if (!activeItem) return;
+
+  if (el.settingsNavTriggerIcon) {
+    const srcIcon = activeItem.querySelector(".settings-nav-item-icon svg");
+    el.settingsNavTriggerIcon.innerHTML = "";
+    if (srcIcon) {
+      el.settingsNavTriggerIcon.appendChild(srcIcon.cloneNode(true));
+    }
+  }
+  if (el.settingsNavTriggerLabel) {
+    const srcLabel = activeItem.querySelector(".settings-nav-item-label");
+    const i18nKey = srcLabel ? srcLabel.getAttribute("data-i18n") : "";
+    if (i18nKey) {
+      el.settingsNavTriggerLabel.setAttribute("data-i18n", i18nKey);
+      el.settingsNavTriggerLabel.textContent = tr(i18nKey);
+    } else if (srcLabel) {
+      el.settingsNavTriggerLabel.textContent = srcLabel.textContent;
+    }
+  }
+}
+
+function openSecurityPasswordForm() {
+  if (!el.securityPwPanel) return;
+  el.securityPwPanel.classList.remove("hidden");
+  if (el.securityPwToggleBtn) {
+    el.securityPwToggleBtn.setAttribute("aria-expanded", "true");
+    el.securityPwToggleBtn.classList.add("hidden");
+  }
+  if (el.securityPwMsg) {
+    el.securityPwMsg.classList.add("hidden");
+    el.securityPwMsg.classList.remove("is-error");
+  }
+  if (el.securityCurrentPw) {
+    el.securityCurrentPw.focus();
+  }
+}
+
+function closeSecurityPasswordForm() {
+  if (el.securityPwPanel) {
+    el.securityPwPanel.classList.add("hidden");
+  }
+  if (el.securityPwToggleBtn) {
+    el.securityPwToggleBtn.setAttribute("aria-expanded", "false");
+    el.securityPwToggleBtn.classList.remove("hidden");
+  }
+  if (el.securityCurrentPw) el.securityCurrentPw.value = "";
+  if (el.securityNewPw) el.securityNewPw.value = "";
+  if (el.securityConfirmPw) el.securityConfirmPw.value = "";
+  if (el.securityPwMsg) {
+    el.securityPwMsg.textContent = "";
+    el.securityPwMsg.classList.add("hidden");
+    el.securityPwMsg.classList.remove("is-error");
+  }
+  updateSecurityPasswordStrengthUI();
+  resetPasswordVisibility(el.securityPasswordForm);
+}
+
 function openSettingsModal(tabName = "interface") {
   el.settingsModal.classList.remove("hidden");
+  closeSettingsNavMenu();
   switchSettingsTab(tabName);
 }
 
 function closeSettingsModal() {
+  closeSettingsNavMenu();
+  closeSecurityPasswordForm();
   closeAdminUserModal();
   el.settingsModal.classList.add("hidden");
 }
 
 function switchSettingsTab(tabName) {
-  el.modalTabButtons.forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.settingsTab === tabName);
-  });
-  if (el.settingsModalCard) {
-    el.settingsModalCard.classList.toggle("modal-card-wide", tabName === "admin");
+  const validTabs = ["interface", "memory", "subscription", "security", "admin"];
+  let targetTab = validTabs.includes(tabName) ? tabName : "interface";
+  if (targetTab === "admin" && (!state.user || state.user.role !== "admin")) {
+    targetTab = "interface";
   }
-  if (el.tabInterface) el.tabInterface.classList.toggle("hidden", tabName !== "interface");
-  if (el.tabMemory) el.tabMemory.classList.toggle("hidden", tabName !== "memory");
-  if (el.tabSubscription) el.tabSubscription.classList.toggle("hidden", tabName !== "subscription");
-  if (el.tabTts) el.tabTts.classList.toggle("hidden", tabName !== "tts");
-  if (el.tabSecurity) el.tabSecurity.classList.toggle("hidden", tabName !== "security");
-  if (el.tabAdmin) el.tabAdmin.classList.toggle("hidden", tabName !== "admin");
+  state.activeSettingsTab = targetTab;
+  closeSettingsNavMenu();
 
-  if (tabName === "interface") {
+  if (Array.isArray(el.settingsNavItems)) {
+    el.settingsNavItems.forEach((btn) => {
+      const isActive = btn.dataset.settingsTab === targetTab;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-checked", isActive ? "true" : "false");
+    });
+  }
+  updateSettingsNavTrigger(targetTab);
+
+  if (el.settingsModalCard) {
+    el.settingsModalCard.classList.toggle("modal-card-wide", targetTab === "admin");
+  }
+  if (el.tabInterface) el.tabInterface.classList.toggle("hidden", targetTab !== "interface");
+  if (el.tabMemory) el.tabMemory.classList.toggle("hidden", targetTab !== "memory");
+  if (el.tabSubscription) el.tabSubscription.classList.toggle("hidden", targetTab !== "subscription");
+  if (el.tabSecurity) el.tabSecurity.classList.toggle("hidden", targetTab !== "security");
+  if (el.tabAdmin) el.tabAdmin.classList.toggle("hidden", targetTab !== "admin");
+
+  if (targetTab !== "security") {
+    closeSecurityPasswordForm();
+  }
+  if (targetTab === "interface") {
     if (el.interfaceLangSelect) el.interfaceLangSelect.value = currentLang();
     applyTheme(state.theme, false);
   }
-  if (tabName === "memory") loadMemoryFacts();
-  if (tabName === "subscription") renderSubscriptionPanel();
-  if (tabName === "security") loadSecurityTab();
-  if (tabName === "admin") loadAdminDashboard();
+  if (targetTab === "memory") loadMemoryFacts();
+  if (targetTab === "subscription") renderSubscriptionPanel();
+  if (targetTab === "security") loadSecurityTab();
+  if (targetTab === "admin") loadAdminDashboard();
 }
 
 function updateSecurityPasswordStrengthUI() {
@@ -1347,12 +1491,7 @@ async function submitSecurityPasswordChange(event) {
         logout_others: logoutOthers,
       }),
     });
-    el.securityCurrentPw.value = "";
-    el.securityNewPw.value = "";
-    el.securityConfirmPw.value = "";
-    updateSecurityPasswordStrengthUI();
-    el.securityPwMsg.textContent = tr("security.pw_changed_toast");
-    el.securityPwMsg.classList.remove("hidden");
+    closeSecurityPasswordForm();
     showToast(tr("security.pw_changed_toast"));
     loadSecurityTab();
   } catch (err) {

@@ -1070,15 +1070,36 @@
 
         <label class="field-label">
           <span data-i18n="auth.password">Password</span>
-          <input
-            id="auth-password"
-            class="text-input"
-            type="password"
-            autocomplete="current-password"
-            placeholder="Minimum 8 characters"
-            data-i18n-placeholder="auth.password_placeholder"
-            required
-          />
+          <div class="password-field">
+            <input
+              id="auth-password"
+              class="text-input password-input"
+              type="password"
+              autocomplete="current-password"
+              placeholder="Minimum 8 characters"
+              data-i18n-placeholder="auth.password_placeholder"
+              required
+            />
+            <button
+              type="button"
+              class="password-toggle-btn"
+              data-password-toggle="auth-password"
+              aria-pressed="false"
+              aria-label="Show password"
+              data-i18n-aria-label="password.show"
+            >
+              <svg class="ui-icon ui-icon-xs icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+              <svg class="ui-icon ui-icon-xs icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"></path>
+                <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"></path>
+                <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"></path>
+                <line x1="2" y1="2" x2="22" y2="22"></line>
+              </svg>
+            </button>
+          </div>
         </label>
 
         <div id="auth-error" class="auth-error hidden" role="alert" aria-live="polite"></div>
@@ -1108,52 +1129,99 @@
         </button>
       </div>
 
-      <div class="modal-tabs" role="tablist">
-        <button class="modal-tab-btn active" type="button" data-settings-tab="interface">
-          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle>
-            <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle>
-            <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle>
-            <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle>
-            <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>
-          </svg>
-          <span data-i18n="settings.tab_interface">Interface</span>
-        </button>
-        <button class="modal-tab-btn" type="button" data-settings-tab="memory">
-          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path>
-            <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"></path>
-          </svg>
-          <span data-i18n="settings.tab_memory">Global Memory</span>
-        </button>
-        <button class="modal-tab-btn" type="button" data-settings-tab="subscription">
-          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M6 3h12l4 6-10 13L2 9Z"></path>
-            <path d="M11 3 8 9l4 13 4-13-3-6"></path>
-            <path d="M2 9h20"></path>
-          </svg>
-          <span data-i18n="settings.tab_subscription">Subscription</span>
-        </button>
-        <button class="modal-tab-btn" type="button" data-settings-tab="tts">
-          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-            <path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"></path>
-          </svg>
-          <span data-i18n="settings.tab_tts">Voice (TTS)</span>
-        </button>
-        <button class="modal-tab-btn" type="button" data-settings-tab="security">
-          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-          </svg>
-          <span data-i18n="settings.tab_security">Security</span>
-        </button>
-        <button id="admin-tab-btn" class="modal-tab-btn hidden" type="button" data-settings-tab="admin">
-          <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"></path>
-          </svg>
-          <span data-i18n="settings.tab_admin">Admin Panel</span>
-        </button>
+      <div class="settings-nav-bar">
+        <div id="settings-nav-dropdown" class="settings-nav-dropdown">
+          <button
+            id="settings-nav-trigger"
+            class="settings-nav-trigger"
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-controls="settings-nav-menu"
+            aria-label="Settings section"
+            data-i18n-aria-label="settings.nav_aria"
+          >
+            <span id="settings-nav-trigger-icon" class="settings-nav-trigger-icon" aria-hidden="true">
+              <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle>
+                <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle>
+                <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle>
+                <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle>
+                <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>
+              </svg>
+            </span>
+            <span id="settings-nav-trigger-label" class="settings-nav-trigger-label" data-i18n="settings.tab_interface">Interface</span>
+            <svg class="ui-icon ui-icon-xs settings-nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
+
+          <div id="settings-nav-menu" class="settings-nav-menu hidden" role="menu" aria-labelledby="settings-nav-trigger">
+            <button class="settings-nav-item active" type="button" role="menuitemradio" aria-checked="true" data-settings-tab="interface">
+              <span class="settings-nav-item-icon" aria-hidden="true">
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle>
+                  <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle>
+                  <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle>
+                  <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle>
+                  <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>
+                </svg>
+              </span>
+              <span class="settings-nav-item-label" data-i18n="settings.tab_interface">Interface</span>
+              <svg class="ui-icon ui-icon-xs settings-nav-item-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+            </button>
+            <button class="settings-nav-item" type="button" role="menuitemradio" aria-checked="false" data-settings-tab="memory">
+              <span class="settings-nav-item-icon" aria-hidden="true">
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path>
+                  <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"></path>
+                </svg>
+              </span>
+              <span class="settings-nav-item-label" data-i18n="settings.tab_memory">Global Memory</span>
+              <svg class="ui-icon ui-icon-xs settings-nav-item-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+            </button>
+            <button class="settings-nav-item" type="button" role="menuitemradio" aria-checked="false" data-settings-tab="subscription">
+              <span class="settings-nav-item-icon" aria-hidden="true">
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M6 3h12l4 6-10 13L2 9Z"></path>
+                  <path d="M11 3 8 9l4 13 4-13-3-6"></path>
+                  <path d="M2 9h20"></path>
+                </svg>
+              </span>
+              <span class="settings-nav-item-label" data-i18n="settings.tab_subscription">Subscription</span>
+              <svg class="ui-icon ui-icon-xs settings-nav-item-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+            </button>
+            <button class="settings-nav-item" type="button" role="menuitemradio" aria-checked="false" data-settings-tab="security">
+              <span class="settings-nav-item-icon" aria-hidden="true">
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                </svg>
+              </span>
+              <span class="settings-nav-item-label" data-i18n="settings.tab_security">Security</span>
+              <svg class="ui-icon ui-icon-xs settings-nav-item-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+            </button>
+            <button id="admin-tab-btn" class="settings-nav-item hidden" type="button" role="menuitemradio" aria-checked="false" data-settings-tab="admin">
+              <span class="settings-nav-item-icon" aria-hidden="true">
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"></path>
+                </svg>
+              </span>
+              <span class="settings-nav-item-label" data-i18n="settings.tab_admin">Admin Panel</span>
+              <svg class="ui-icon ui-icon-xs settings-nav-item-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+            </button>
+          </div>
+        </div>
       </div>
 
       <div class="modal-body">
@@ -1439,48 +1507,6 @@
           </div>
         </section>
 
-        <!-- Tab: Neural TTS (edge-tts) -->
-        <section id="tab-tts" class="settings-panel hidden">
-          <div class="panel-intro">
-            <p data-i18n="tts.intro">Configure neural text-to-speech responses via local backend.</p>
-          </div>
-
-          <div class="tts-settings-grid">
-            <label class="field-label">
-              <span data-i18n="tts.voice_label">Voice</span>
-              <select id="tts-voice-select" class="text-input"></select>
-            </label>
-
-            <label class="field-label">
-              <span><span data-i18n="tts.speed_label">Speech rate:</span> <strong id="tts-rate-value">1.0x</strong></span>
-              <input
-                id="tts-rate-input"
-                type="range"
-                min="0.7"
-                max="1.6"
-                step="0.05"
-                value="1.0"
-              />
-            </label>
-
-            <div class="tts-test-actions">
-              <button id="tts-test-btn" class="primary-btn compact-btn" type="button">
-                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-                </svg>
-                <span data-i18n="tts.test_voice">Test Voice</span>
-              </button>
-              <button id="tts-stop-test-btn" class="account-btn" type="button">
-                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="6" y="6" width="12" height="12" rx="1"></rect>
-                </svg>
-                <span data-i18n="tts.stop">Stop</span>
-              </button>
-            </div>
-          </div>
-        </section>
-
         <!-- Tab: Security (Password, Active Sessions & Security Events) -->
         <section id="tab-security" class="settings-panel hidden">
           <div class="panel-intro">
@@ -1490,50 +1516,153 @@
           </div>
 
           <div class="security-card">
-            <h3 class="security-section-title" data-i18n="security.password_title">Change Password</h3>
-            <form id="security-password-form" class="security-password-form" autocomplete="off">
-              <input
-                id="security-current-pw"
-                class="auth-input"
-                type="password"
-                autocomplete="current-password"
-                required
-                placeholder="Current password"
-                data-i18n-placeholder="security.current_password"
-              />
-              <input
-                id="security-new-pw"
-                class="auth-input"
-                type="password"
-                autocomplete="new-password"
-                minlength="8"
-                required
-                placeholder="New password (min. 8 characters)"
-                data-i18n-placeholder="security.new_password"
-              />
-              <div id="security-pw-strength" class="security-pw-strength hidden">
-                <div class="security-pw-strength-bar"><span id="security-pw-strength-fill"></span></div>
-                <span id="security-pw-strength-label" class="security-pw-strength-label"></span>
+            <div class="security-card-head security-password-head">
+              <div class="security-password-summary">
+                <h3 class="security-section-title" data-i18n="security.password_title">Change Password</h3>
+                <p class="security-section-desc" data-i18n="security.password_desc">
+                  Update your password regularly to keep your account secure.
+                </p>
               </div>
-              <input
-                id="security-confirm-pw"
-                class="auth-input"
-                type="password"
-                autocomplete="new-password"
-                minlength="8"
-                required
-                placeholder="Confirm new password"
-                data-i18n-placeholder="security.confirm_password"
-              />
-              <label class="security-checkbox-row">
-                <input id="security-logout-others" type="checkbox" checked />
-                <span data-i18n="security.logout_others">Sign out of all other devices after changing password</span>
-              </label>
-              <div id="security-pw-msg" class="promo-redeem-msg hidden" role="status"></div>
-              <button id="security-pw-submit-btn" class="primary-btn" type="submit" data-i18n="security.change_password_btn">
-                Update Password
+              <button
+                id="security-pw-toggle-btn"
+                class="account-btn"
+                type="button"
+                aria-expanded="false"
+                aria-controls="security-pw-panel"
+                data-i18n="security.change_password_open_btn"
+              >
+                Change Password
               </button>
-            </form>
+            </div>
+
+            <div id="security-pw-panel" class="security-pw-panel hidden">
+              <form id="security-password-form" class="security-password-form" autocomplete="off">
+                <label class="field-label">
+                  <span data-i18n="security.current_password">Current password</span>
+                  <div class="password-field">
+                    <input
+                      id="security-current-pw"
+                      class="text-input password-input"
+                      type="password"
+                      autocomplete="current-password"
+                      required
+                      placeholder="Current password"
+                      data-i18n-placeholder="security.current_password"
+                    />
+                    <button
+                      type="button"
+                      class="password-toggle-btn"
+                      data-password-toggle="security-current-pw"
+                      aria-pressed="false"
+                      aria-label="Show password"
+                      data-i18n-aria-label="password.show"
+                    >
+                      <svg class="ui-icon ui-icon-xs icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
+                        <circle cx="12" cy="12" r="3"></circle>
+                      </svg>
+                      <svg class="ui-icon ui-icon-xs icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"></path>
+                        <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"></path>
+                        <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"></path>
+                        <line x1="2" y1="2" x2="22" y2="22"></line>
+                      </svg>
+                    </button>
+                  </div>
+                </label>
+
+                <label class="field-label">
+                  <span data-i18n="security.new_password">New password (min. 8 characters)</span>
+                  <div class="password-field">
+                    <input
+                      id="security-new-pw"
+                      class="text-input password-input"
+                      type="password"
+                      autocomplete="new-password"
+                      minlength="8"
+                      required
+                      placeholder="New password (min. 8 characters)"
+                      data-i18n-placeholder="security.new_password"
+                    />
+                    <button
+                      type="button"
+                      class="password-toggle-btn"
+                      data-password-toggle="security-new-pw"
+                      aria-pressed="false"
+                      aria-label="Show password"
+                      data-i18n-aria-label="password.show"
+                    >
+                      <svg class="ui-icon ui-icon-xs icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
+                        <circle cx="12" cy="12" r="3"></circle>
+                      </svg>
+                      <svg class="ui-icon ui-icon-xs icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"></path>
+                        <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"></path>
+                        <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"></path>
+                        <line x1="2" y1="2" x2="22" y2="22"></line>
+                      </svg>
+                    </button>
+                  </div>
+                </label>
+
+                <div id="security-pw-strength" class="security-pw-strength hidden">
+                  <div class="security-pw-strength-bar"><span id="security-pw-strength-fill"></span></div>
+                  <span id="security-pw-strength-label" class="security-pw-strength-label"></span>
+                </div>
+
+                <label class="field-label">
+                  <span data-i18n="security.confirm_password">Confirm new password</span>
+                  <div class="password-field">
+                    <input
+                      id="security-confirm-pw"
+                      class="text-input password-input"
+                      type="password"
+                      autocomplete="new-password"
+                      minlength="8"
+                      required
+                      placeholder="Confirm new password"
+                      data-i18n-placeholder="security.confirm_password"
+                    />
+                    <button
+                      type="button"
+                      class="password-toggle-btn"
+                      data-password-toggle="security-confirm-pw"
+                      aria-pressed="false"
+                      aria-label="Show password"
+                      data-i18n-aria-label="password.show"
+                    >
+                      <svg class="ui-icon ui-icon-xs icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
+                        <circle cx="12" cy="12" r="3"></circle>
+                      </svg>
+                      <svg class="ui-icon ui-icon-xs icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"></path>
+                        <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"></path>
+                        <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"></path>
+                        <line x1="2" y1="2" x2="22" y2="22"></line>
+                      </svg>
+                    </button>
+                  </div>
+                </label>
+
+                <label class="security-checkbox-row">
+                  <input id="security-logout-others" type="checkbox" checked />
+                  <span data-i18n="security.logout_others">Sign out of all other devices after changing password</span>
+                </label>
+
+                <div id="security-pw-msg" class="promo-redeem-msg hidden" role="status"></div>
+
+                <div class="security-pw-actions">
+                  <button id="security-pw-cancel-btn" class="account-btn" type="button" data-i18n="security.cancel_btn">
+                    Cancel
+                  </button>
+                  <button id="security-pw-submit-btn" class="primary-btn compact-btn" type="submit" data-i18n="security.change_password_btn">
+                    Update Password
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
 
           <div class="security-card">

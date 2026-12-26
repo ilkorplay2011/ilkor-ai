@@ -159,6 +159,13 @@ function bindEvents() {
       closeExportMenu();
     }
     if (
+      state.settingsNavOpen &&
+      el.settingsNavDropdown &&
+      !el.settingsNavDropdown.contains(event.target)
+    ) {
+      closeSettingsNavMenu();
+    }
+    if (
       state.thinkingDepthPopoverOpen &&
       el.thinkingDepthPicker &&
       !el.thinkingDepthPicker.contains(event.target)
@@ -336,19 +343,37 @@ function bindEvents() {
   el.authForm.addEventListener("submit", submitAuthForm);
   el.logoutBtn.addEventListener("click", logout);
 
+  // Кнопки показа/скрытия пароля
+  if (Array.isArray(el.passwordToggleButtons)) {
+    el.passwordToggleButtons.forEach((btn) => {
+      btn.addEventListener("click", () => togglePasswordVisibility(btn));
+    });
+  }
+
   // Настройки
   el.openSettingsBtn.addEventListener("click", () => openSettingsModal("interface"));
   el.closeSettingsBtn.addEventListener("click", closeSettingsModal);
   el.settingsModal.addEventListener("click", (e) => {
     if (e.target === el.settingsModal) closeSettingsModal();
   });
-  el.modalTabButtons.forEach((btn) => {
-    btn.addEventListener("click", () => switchSettingsTab(btn.dataset.settingsTab));
-  });
+  if (el.settingsNavTrigger) {
+    el.settingsNavTrigger.addEventListener("click", toggleSettingsNavMenu);
+  }
+  if (Array.isArray(el.settingsNavItems)) {
+    el.settingsNavItems.forEach((btn) => {
+      btn.addEventListener("click", () => switchSettingsTab(btn.dataset.settingsTab));
+    });
+  }
   el.memoryAddForm.addEventListener("submit", addMemoryFactManually);
   el.memoryClearBtn.addEventListener("click", clearAllMemory);
   if (el.promoRedeemForm) {
     el.promoRedeemForm.addEventListener("submit", redeemPromoCode);
+  }
+  if (el.securityPwToggleBtn) {
+    el.securityPwToggleBtn.addEventListener("click", openSecurityPasswordForm);
+  }
+  if (el.securityPwCancelBtn) {
+    el.securityPwCancelBtn.addEventListener("click", closeSecurityPasswordForm);
   }
   if (el.securityPasswordForm) {
     el.securityPasswordForm.addEventListener("submit", submitSecurityPasswordChange);
@@ -425,38 +450,19 @@ function bindEvents() {
 
   // Озвучка (edge-tts)
   populateVoices();
-  el.ttsRateInput.value = String(state.ttsRate);
-  el.ttsRateValue.textContent = `${state.ttsRate.toFixed(2).replace(/\.00$/, ".0")}x`;
-  el.ttsRateInput.addEventListener("input", () => {
-    state.ttsRate = parseFloat(el.ttsRateInput.value) || 1.0;
-    el.ttsRateValue.textContent = `${state.ttsRate.toFixed(2).replace(/\.00$/, ".0")}x`;
-    saveSettings();
-  });
-  el.ttsRateInput.addEventListener("change", () => {
-    state.ttsRate = parseFloat(el.ttsRateInput.value) || 1.0;
-    el.ttsRateValue.textContent = `${state.ttsRate.toFixed(2).replace(/\.00$/, ".0")}x`;
-    saveSettings();
-    restartActiveSpeechIfRunning();
-  });
-
-  const handleVoiceChange = (selectEl) => {
-    state.ttsVoice = selectEl.value || "auto";
-    if (el.ttsVoiceSelect) el.ttsVoiceSelect.value = state.ttsVoice;
-    if (el.ttsQuickVoice) el.ttsQuickVoice.value = state.ttsVoice;
-    saveSettings();
-    restartActiveSpeechIfRunning();
-  };
-  el.ttsVoiceSelect.addEventListener("change", () => handleVoiceChange(el.ttsVoiceSelect));
-  el.ttsQuickVoice.addEventListener("change", () => handleVoiceChange(el.ttsQuickVoice));
-
-  el.ttsTestBtn.addEventListener("click", () =>
-    speakText(tr("tts.test_phrase"), "__test__")
-  );
-  el.ttsStopTestBtn.addEventListener("click", stopSpeech);
+  if (el.ttsQuickVoice) {
+    el.ttsQuickVoice.addEventListener("change", () => {
+      state.ttsVoice = el.ttsQuickVoice.value || "auto";
+      saveSettings();
+      restartActiveSpeechIfRunning();
+    });
+  }
   if (el.ttsPauseBtn) {
     el.ttsPauseBtn.addEventListener("click", togglePauseSpeech);
   }
-  el.ttsStopBtn.addEventListener("click", stopSpeech);
+  if (el.ttsStopBtn) {
+    el.ttsStopBtn.addEventListener("click", stopSpeech);
+  }
 
   // Живой предпросмотр (Canvas Drawer)
   if (el.canvasCloseBtn) {
@@ -531,6 +537,10 @@ function bindEvents() {
       closeModelPicker();
       return;
     }
+    if (state.settingsNavOpen) {
+      closeSettingsNavMenu();
+      return;
+    }
     if (state.thinkingDepthPopoverOpen) {
       closeThinkingDepthPopover();
       return;
@@ -565,6 +575,8 @@ function refreshLocalizedUI() {
   if (el.authLangSelect) {
     el.authLangSelect.value = currentLang();
   }
+  refreshPasswordToggleLabels();
+  updateSettingsNavTrigger(state.activeSettingsTab);
   applyTheme(state.theme, false);
   renderWelcomeGreeting();
   renderIncognitoUI();

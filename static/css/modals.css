@@ -100,8 +100,7 @@
   font-size: var(--text-xs);
 }
 
-.auth-tabs,
-.modal-tabs {
+.auth-tabs {
   display: flex;
   gap: var(--space-1);
   padding: var(--space-1);
@@ -111,8 +110,7 @@
   flex-wrap: wrap;
 }
 
-.auth-tab-btn,
-.modal-tab-btn {
+.auth-tab-btn {
   flex: 1;
   display: inline-flex;
   align-items: center;
@@ -130,8 +128,7 @@
   transition: background-color var(--transition-fast), color var(--transition-fast);
 }
 
-.auth-tab-btn.active,
-.modal-tab-btn.active {
+.auth-tab-btn.active {
   background-color: var(--accent-primary);
   color: var(--text-on-accent);
 }
@@ -152,6 +149,7 @@
 
 .text-input {
   width: 100%;
+  min-height: 41px;
   padding: 9px var(--space-3);
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
@@ -159,12 +157,66 @@
   color: var(--text-primary);
   font-size: var(--text-sm);
   outline: none;
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
 }
 
 .text-input:focus {
   border-color: var(--border-focus);
   box-shadow: var(--shadow-focus);
+}
+
+.password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.password-field .password-input {
+  height: 42px;
+  padding: 0 42px 0 var(--space-3);
+}
+
+.password-toggle-btn {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.password-toggle-btn:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-hover);
+}
+
+.password-toggle-btn:focus-visible {
+  outline: none;
+  color: var(--text-primary);
+  box-shadow: var(--shadow-focus);
+}
+
+.password-toggle-btn .icon-eye-off {
+  display: none;
+}
+
+.password-toggle-btn.is-visible .icon-eye {
+  display: none;
+}
+
+.password-toggle-btn.is-visible .icon-eye-off {
+  display: inline-flex;
 }
 
 .auth-error {
@@ -236,8 +288,141 @@
   font-size: var(--text-lg);
 }
 
-.modal-card .modal-tabs {
-  margin: var(--space-3) var(--space-5) 0;
+/* Компактная навигация по разделам настроек (выпадающее меню) */
+.settings-nav-bar {
+  padding: var(--space-3) var(--space-5) 0;
+}
+
+.settings-nav-dropdown {
+  position: relative;
+  display: inline-flex;
+  width: 100%;
+  max-width: 280px;
+}
+
+.settings-nav-trigger {
+  width: 100%;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-panel);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.settings-nav-trigger:hover {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+}
+
+.settings-nav-trigger:focus-visible {
+  outline: none;
+  border-color: var(--border-focus);
+  box-shadow: var(--shadow-focus);
+}
+
+.settings-nav-trigger-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.settings-nav-trigger-label {
+  flex: 1;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-nav-chevron {
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: transform var(--transition-fast);
+}
+
+.settings-nav-dropdown.open .settings-nav-chevron {
+  transform: rotate(180deg);
+}
+
+.settings-nav-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 100%;
+  width: 260px;
+  padding: var(--space-1);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-popover);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 30;
+}
+
+.settings-nav-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 9px var(--space-3);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.settings-nav-item:hover {
+  background-color: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.settings-nav-item.active {
+  background-color: var(--accent-soft);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.settings-nav-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.settings-nav-item.active .settings-nav-item-icon {
+  color: var(--accent);
+}
+
+.settings-nav-item-label {
+  flex: 1;
+}
+
+.settings-nav-item-check {
+  opacity: 0;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.settings-nav-item.active .settings-nav-item-check {
+  opacity: 1;
 }
 
 .modal-body {
@@ -392,17 +577,7 @@
   color: var(--text-secondary);
 }
 
-/* Озвучка и Админ-панель */
-.tts-settings-grid {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.tts-test-actions {
-  display: flex;
-  gap: var(--space-2);
-}
+/* Админ-панель */
 
 .admin-users-list {
   display: flex;
@@ -1466,10 +1641,42 @@ body.not-found-page {
   margin-bottom: 0;
 }
 
+.security-password-head {
+  margin-bottom: 0;
+}
+
+.security-password-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.security-section-desc {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.security-pw-panel {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+}
+
 .security-password-form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-3);
+}
+
+.security-pw-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
 }
 
 .security-checkbox-row {
