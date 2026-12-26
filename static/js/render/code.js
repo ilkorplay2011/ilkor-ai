@@ -384,9 +384,52 @@ function openChartCodeInEditor(sourceCode) {
   window.open("/charts", "_blank");
 }
 
+const PYODIDE_ENV_LIMIT_RE =
+  /\b(ModuleNotFoundError|ImportError|NotImplementedError|OSError)\b|No module named\b/i;
+
+function isLikelyPyodideEnvError(errorText) {
+  return PYODIDE_ENV_LIMIT_RE.test(String(errorText || ""));
+}
+
+function buildFixPythonPrompt(sourceCode, errorText, isEnvError) {
+  const cleanCode = String(sourceCode || "").trim().slice(0, 6000);
+  const cleanError = String(errorText || "").trim().slice(0, 2500);
+  const key = isEnvError ? "code_runner.fix_prompt_env" : "code_runner.fix_prompt_standard";
+  return tr(key, { code: cleanCode, error: cleanError });
+}
+
+function handleFixPythonErrorWithAI(sourceCode, errorText, isEnvError) {
+  const prompt = buildFixPythonPrompt(sourceCode, errorText, isEnvError);
+  if (!prompt) return;
+
+  if (state.isStreaming || state.isPreparingSend) {
+    if (el.chatInput) {
+      el.chatInput.value = prompt;
+      if (typeof autoResizeTextarea === "function") {
+        autoResizeTextarea();
+      }
+      el.chatInput.focus();
+    }
+    showToast(tr("code_runner.fix_queued_streaming"));
+    return;
+  }
+
+  if (typeof sendMessage === "function") {
+    sendMessage(prompt);
+  }
+}
+
 function renderPythonOutputResult(
   refs,
-  { stdout = "", stderr = "", images = [], sourceCode = "", isError = false, statusText = "" } = {}
+  {
+    stdout = "",
+    stderr = "",
+    images = [],
+    sourceCode = "",
+    isError = false,
+    allowAiFix = true,
+    statusText = "",
+  } = {}
 ) {
   if (!refs || !refs.panel || !refs.bodyEl || !refs.metaEl) return;
   refs.panel.classList.remove("hidden");
@@ -397,6 +440,7 @@ function renderPythonOutputResult(
 
   const cleanStdout = String(stdout || "");
   const cleanStderr = String(stderr || "");
+  const cleanCode = String(sourceCode || "").trim();
   const validImages = (Array.isArray(images) ? images : []).filter(
     (src) => typeof src === "string" && src.startsWith("data:image/png;base64,")
   );
@@ -413,6 +457,39 @@ function renderPythonOutputResult(
     errPre.className = "code-output-stderr";
     errPre.textContent = cleanStderr;
     refs.bodyEl.appendChild(errPre);
+  }
+
+  const hasRuntimeError = Boolean(
+    allowAiFix &&
+      cleanCode &&
+      (isError || cleanStderr.trim().length > 0 || /Traceback \(most recent call last\)/i.test(cleanStderr))
+  );
+  if (hasRuntimeError) {
+    const isEnvError = isLikelyPyodideEnvError(cleanStderr);
+    const footer = document.createElement("div");
+    footer.className = "code-output-error-footer";
+
+    if (isEnvError) {
+      const hint = document.createElement("div");
+      hint.className = "code-output-env-hint";
+      hint.appendChild(createSvgIcon("alert-triangle", "ui-icon-xs"));
+      const hintText = document.createElement("span");
+      hintText.textContent = tr("code_runner.pyodide_env_hint");
+      hint.appendChild(hintText);
+      footer.appendChild(hint);
+    }
+
+    const fixBtn = document.createElement("button");
+    fixBtn.type = "button";
+    fixBtn.className = "code-output-fix-btn";
+    fixBtn.title = tr("code_runner.fix_with_ai_title");
+    fixBtn.setAttribute("aria-label", tr("code_runner.fix_with_ai_title"));
+    setButtonIconText(fixBtn, "sparkles", tr("code_runner.fix_with_ai"), "ui-icon-xs");
+    fixBtn.addEventListener("click", () => {
+      handleFixPythonErrorWithAI(cleanCode, cleanStderr || statusText, isEnvError);
+    });
+    footer.appendChild(fixBtn);
+    refs.bodyEl.appendChild(footer);
   }
   if (validImages.length > 0) {
     const chartsWrap = document.createElement("div");
@@ -497,6 +574,7 @@ function stopActivePythonRun(markStopped = true) {
     renderPythonOutputResult(prevRun.outputRefs, {
       stderr: tr("code_runner.stopped"),
       isError: true,
+      allowAiFix: false,
       statusText: tr("code_runner.stopped"),
     });
   }
@@ -556,6 +634,7 @@ function getOrCreatePyodideWorker() {
         images,
         sourceCode: currentCode,
         isError: true,
+        allowAiFix: !data.loadError,
         statusText: tr("code_runner.error_status", { duration: durText }),
       });
       if (data.loadError && pyodideWorker === worker) {
@@ -577,6 +656,7 @@ function getOrCreatePyodideWorker() {
       renderPythonOutputResult(failedRun.outputRefs, {
         stderr: tr("code_runner.worker_error"),
         isError: true,
+        allowAiFix: false,
         statusText: tr("code_runner.worker_error"),
       });
     }
@@ -600,6 +680,7 @@ function runPythonCodeBlock(wrapperEl, codeEl, runBtn) {
     renderPythonOutputResult(outputRefs, {
       stderr: tr("code_runner.worker_unsupported"),
       isError: true,
+      allowAiFix: false,
       statusText: tr("code_runner.worker_unsupported"),
     });
     return;
