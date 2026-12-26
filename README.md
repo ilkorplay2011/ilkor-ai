@@ -28,24 +28,30 @@
 
 ### Voice-to-Voice (STT & Neural TTS)
 - **Voice Dictation:** built-in microphone input with an automatic **Voice ↔ Voice** mode — when a message is sent via microphone, the assistant's completed reply is automatically read aloud.
-- **Server-Side Neural TTS (`POST /api/tts`):** powered by **`edge-tts`** (supporting voice and speech rate selection for English and Russian voices) with an in-memory LRU cache keyed by text, voice, and rate.
+- **Server-Side Neural TTS (`POST /api/tts`):** powered by **`edge-tts`** (with quick voice selection in the active playback bar for English and Russian voices) and an in-memory LRU cache keyed by text, voice, and rate.
 - **Automatic Fallback:** seamlessly falls back to **`gTTS`** on the server if `edge-tts` fails or times out, and to the browser **Web Speech API** on the client when needed.
-- **Live Voice/Rate Switching:** changing the selected voice or speed while audio is playing restarts playback immediately with the new settings.
+- **Live Voice Switching:** changing the voice in the playback bar while audio is playing restarts playback immediately with the new voice.
 
 ### Files, Vision, Sandbox & Built-in Studios
-- **Document Parsing:** safe text extraction from `.py`, `.txt`, `.md`, `.json`, `.pdf`, `.docx`, and `.zip` (`POST /api/files/extract`) with size, count, and zip/docx-bomb protection.
+- **Document Parsing:** safe text extraction from `.py`, `.txt`, `.md`, `.json`, `.pdf`, `.docx`, and `.zip` (`POST /api/files/extract`) with magic-bytes MIME verification, size/page/count limits, and zip/docx-bomb protection.
 - **Image Analysis:** attach up to 4 images (`.png`, `.jpg`, `.jpeg`, `.webp`, max 10 MB each, `MAX_IMAGE_PIXELS` guard) analyzed via `ilkor-vision`.
 - **Live HTML/CSS/JS Preview & Python Sandbox:** built-in Canvas Drawer preview for HTML/CSS/JS snippets and in-browser Python execution powered by **Pyodide Web Worker** (`static/js/pyodide-worker.js`).
 - **Charts Studio (`/charts`):** visual table/chart builder, in-browser Matplotlib/NumPy execution via Pyodide with watchdog timers, built-in AI assistant, PNG/HD/SVG export, and direct transfer from/to chat and Slides Studio.
 - **Slides Studio (`/slides`):** 16:9 presentation editor with 24 themes, 9 slide layouts, speaker notes, draggable elements, AI generation/refinement, chart import from `/charts`, and editable **`.pptx`** / **`.pdf`** export.
+- **Server-Side Studio Sync (`studio_projects`):** projects for both Slides and Charts are persisted and synced per user in **SQLite / PostgreSQL** via `backend/routes/studios.py` (`GET/PUT/DELETE /api/studios/{studio_type}/projects`, limits: **4 MB** per project, **50 projects** per studio per user). Includes one-time automatic migration from `localStorage` on first signed-in visit and seamless `localStorage` fallback for guests or offline mode.
 - **Conversation Export:** export chats to **Markdown**, **TXT**, **JSON**, **HTML**, and **DOCX** (`POST /api/export/docx`).
-- **Feedback Dataset:** thumbs up/down ratings stored anonymously in `dataset/feedback.jsonl` (`POST /api/feedback`).
+- **Feedback Dataset:** thumbs up/down ratings stored anonymously in `dataset/feedback.jsonl` (`POST /api/feedback`, without leaking system prompts).
 
 ### Accounts, Security, Admin Panel & UI
-- **Authentication & Sessions:** `PBKDF2-HMAC-SHA256` password hashing (minimum 8 characters), `HttpOnly` cookie sessions with **SHA-256 hashed session tokens** stored in the database, and `Origin`/`Referer` CSRF protection on cookie-authenticated mutating requests.
-- **Rate Limiting & Overload Protection:** in-memory sliding-window rate limits (`429`) on registration, chat, TTS, file extraction, and memory extraction, plus `asyncio.Semaphore` concurrency guards (`MAX_CONCURRENT_OLLAMA`, `MAX_CONCURRENT_MEMORY_EXTRACT`) to protect local Ollama/CPU resources.
-- **Roles, Tiers & Quotas:** `admin` (unlimited access) and `user` roles, `free` and `pro` plans with daily per-model usage tracking (`user_model_daily_usage`), and promo code redemption (`promo_codes`, `promo_redemptions`).
-- **Admin Panel:** manage users, roles, daily limits, quota resets, promo codes, and global settings (`/api/admin/*`).
+- **Authentication & Sessions:** `PBKDF2-HMAC-SHA256` password hashing with a unified password policy (**minimum 8 characters, at least one letter and one digit** for both registration and password changes), `HttpOnly; SameSite=Lax` cookie sessions with **SHA-256 hashed session tokens** stored in the database, explicit DB session deletion on `POST /api/auth/logout`, and `Origin`/`Referer`/`Sec-Fetch-Site` CSRF protection on cookie-authenticated mutating requests (respecting `TRUSTED_PROXIES`).
+- **Security Tab in Settings:** accessible via the compact dropdown section switcher in Portal Settings, providing:
+  - **Password Change (`POST /api/auth/password`):** collapsible form with visibility toggles, strength indicator, and optional sign-out of all other devices.
+  - **Active Devices & Sessions (`GET /api/auth/sessions`, `DELETE /api/auth/sessions/{session_id}`, `POST /api/auth/sessions/revoke-all`):** inspect active non-expired sessions (device label, IP, last activity, current-device badge), revoke individual sessions, or sign out all other devices at once.
+  - **Security Activity Log (`GET /api/auth/security-events`):** recent 20 security events (`security_events` table: `login_success`, `login_failed`, `password_changed`, `session_revoked`, `sessions_revoked_all`).
+  - **Account Sign-Out:** dedicated sign-out button inside the Security tab.
+- **Rate Limiting & Overload Protection:** in-memory sliding-window rate limits (`429`) on registration, login, promo redemption, chat, TTS, file extraction, feedback, exports, and security actions; per-user concurrent SSE stream limit; plus `asyncio.Semaphore` concurrency guards (`MAX_CONCURRENT_OLLAMA`, `MAX_CONCURRENT_MEMORY_EXTRACT`) to protect local Ollama/CPU resources.
+- **Roles, Tiers & Quotas:** `admin` (unlimited access) and `user` roles, `free` and `pro` plans with atomic daily per-model usage tracking (`user_model_daily_usage`, automatic quota refund on pre-token stream failures), and promo code redemption (`promo_codes`, `promo_redemptions`).
+- **Admin Panel:** manage users, roles, daily limits, quota resets, promo codes, and view the admin audit log (`admin_logs`, `/api/admin/*`).
 - **Multilingual UI:** full translation in **English (`en`)**, **Russian (`ru`)**, and **Georgian (`ka`)** via `static/js/i18n.js` with no hardcoded UI text.
 - **Theming:** 7 CSS-variable-driven themes — `cream`, `dark`, `light`, `midnight`, `emerald`, `nordic`, and `amethyst`.
 
@@ -56,7 +62,7 @@
 | Layer | Technologies |
 | --- | --- |
 | **Backend** | Python 3.12, **FastAPI**, **Uvicorn**, **httpx**, `python-multipart` |
-| **Database** | Custom dual-driver layer supporting **SQLite** (local dev & tests) and **PostgreSQL 16** (`psycopg[binary]`) |
+| **Database** | Custom dual-driver layer supporting **SQLite** (local dev & tests) and **PostgreSQL 16** (`psycopg[binary]`, optional `psycopg_pool`) |
 | **AI / Vision** | Local **Ollama** HTTP API |
 | **Search & Parsing** | `trafilatura`, DuckDuckGo HTML, Wikipedia API, Google News RSS, `pypdf`, `python-docx` |
 | **Export & Graphics** | `python-pptx`, `python-docx`, `Pillow` |
@@ -77,35 +83,57 @@ ai_site_protoypey/
 ├── docker-compose.yml            # Services: web (port 8001) + db (PostgreSQL 16-alpine with volume & healthcheck)
 ├── .env.example                  # Template for environment variables
 ├── .dockerignore                 # Excludes DBs, .env, .venv, backups, and caches from builds
+├── Modelfile.1.5-flash-lite      # Ollama profile for ilkor-ai-1.5-flash-lite (base: qwen3.5:2b)
+├── Modelfile.flash               # Ollama profile for ilkor-ai-flash (base: qwen3.5:4b)
+├── Modelfile.pro                 # Ollama profile for ilkor-ai-pro (base: qwen3:8b)
+├── Modelfile.flash-lite          # Ollama profile for ilkor-ai-flash-lite (base: qwen2.5:3b)
+├── Modelfile.vision              # Ollama profile for ilkor-vision (base: qwen3.5:4b)
 ├── scripts/
 │   └── migrate_sqlite_to_pg.py   # One-time idempotent migration from SQLite to PostgreSQL (+ sequence sync)
 ├── dataset/
 │   └── feedback.jsonl            # Anonymized 👍/👎 feedback dataset
 ├── backend/
-│   ├── auth.py                   # PBKDF2 hashing, SHA-256 session tokens, Origin/Referer checks, role guards
+│   ├── auth.py                   # PBKDF2 hashing, SHA-256 session tokens, session metadata, role guards
 │   ├── database.py               # Backwards-compatible facade re-exporting backend/db/*
-│   ├── file_parser.py            # Safe document extraction (.py, .txt, .md, .json, .pdf, .docx, .zip)
+│   ├── file_parser.py            # Safe document extraction (.py, .txt, .md, .json, .pdf, .docx, .zip) + magic bytes
 │   ├── memory_service.py         # Selective extraction of long-term facts into global_memory
-│   ├── ollama_client.py          # Async Ollama client, auto-routing, concurrency semaphores
-│   ├── pptx_builder.py           # Slide deck builder for .pptx (python-pptx) and .pdf (Pillow)
-│   ├── rate_limit.py             # In-memory sliding-window rate limiter (429 responses)
+│   ├── ollama_client.py          # Backwards-compatible facade re-exporting backend/ollama/*
+│   ├── pptx_builder.py           # Backwards-compatible facade re-exporting backend/pptx/*
+│   ├── rate_limit.py             # Sliding-window rate limiter (429) & TRUSTED_PROXIES client IP extraction
 │   ├── vision.py                 # Image validation and requests to ilkor-vision
 │   ├── web_search.py             # Backwards-compatible facade re-exporting backend/search/*
+│   ├── chat_pipeline/
+│   │   ├── schemas.py            # Pydantic request schemas & payload size limits for /api/chat
+│   │   ├── helpers.py            # Streaming helpers, per-user concurrency tracking, message persistence
+│   │   ├── context.py            # Context assembly: history, memory, attachments, vision, web search
+│   │   └── stream.py             # SSE streaming pipeline, Ollama semaphore, deadlines, quota refunds
+│   ├── ollama/
+│   │   ├── client.py             # Async Ollama HTTP client, model resolution, auto-routing, NDJSON streaming
+│   │   ├── filters.py            # Thinking/output stream filters and sanitization
+│   │   └── prompts.py            # System prompts and prompt-building helpers
+│   ├── pptx/
+│   │   ├── themes.py             # Slide deck themes and color palettes
+│   │   ├── helpers.py            # Layout, typography, and safe filename helpers
+│   │   ├── elements.py           # Text boxes, tables, charts, and shapes rendering
+│   │   ├── layouts.py            # Slide layout renderers and PPTX assembly
+│   │   └── pdf_renderer.py       # Pillow-based PDF export for slide decks
 │   ├── db/
 │   │   ├── __init__.py           # Public DB package exports
-│   │   ├── core.py               # Connection management (SQLite/PostgreSQL), schema init & migrations, app_settings
-│   │   ├── users.py              # Users, roles, hashed sessions, bans/locks
-│   │   ├── quotas.py             # Daily limits, user_model_daily_usage, tiers, promo codes
+│   │   ├── core.py               # SQLite/PostgreSQL connections & pool, schema init & migrations, app_settings
+│   │   ├── users.py              # Users, roles, hashed sessions with device/IP metadata, security_events
+│   │   ├── quotas.py             # Atomic daily limits, refunds, user_model_daily_usage, tiers, promo codes
 │   │   ├── chats.py              # Folders, chats, messages, variants, sharing, search
-│   │   └── memory.py             # Global user memory CRUD
+│   │   ├── memory.py             # Global user memory CRUD
+│   │   ├── audit.py              # Admin audit log (admin_logs)
+│   │   └── studios.py            # Server-side studio_projects CRUD and per-user/size limits
 │   ├── search/
 │   │   ├── __init__.py           # Public search package exports
-│   │   ├── security.py           # URL validation, SSRF protection, safe fetching, HTML cleaning (trafilatura)
+│   │   ├── security.py           # Strict SSRF protection (ports 80/443, DNS IP checks, manual redirects, byte caps)
 │   │   ├── providers.py          # DuckDuckGo HTML, Wikipedia API, and Google News RSS adapters
 │   │   ├── query.py              # LLM query rewriting, presets, deduplication, ranking
 │   │   └── service.py            # Hybrid search orchestration and context formatting
 │   └── routes/
-│       ├── auth.py               # /api/auth/*, /api/subscription/*, /api/admin/*
+│       ├── auth.py               # /api/auth/* (incl. password, sessions, security-events), /api/subscription/*, /api/admin/*
 │       ├── chat.py               # /api/health, /api/models, /api/chat (SSE)
 │       ├── chats.py              # /api/chats/*, /api/conversations/{id}/share, /api/messages/*, /api/search/presets
 │       ├── export.py             # /api/export/docx
@@ -113,33 +141,47 @@ ai_site_protoypey/
 │       ├── files_feedback.py     # /api/files/extract, /api/feedback
 │       ├── folders.py            # /api/folders CRUD
 │       ├── memory.py             # /api/memory CRUD and /api/memory/extract
+│       ├── studios.py            # /api/studios/{studio_type}/projects CRUD (slides & charts sync)
 │       └── system_tts.py         # /api/tts (edge-tts -> gTTS fallback + LRU cache)
 ├── static/
-│   ├── index.html                # Main chat UI, auth, settings, admin panel
+│   ├── index.html                # Main chat UI, auth, settings (incl. Security tab), admin panel
 │   ├── charts.html               # Charts Studio (/charts)
 │   ├── slides.html               # Slides Studio (/slides)
 │   ├── 404.html                  # Custom 404 page
 │   ├── favicon.svg
 │   ├── css/
-│   │   ├── style.css             # Main themeable styles (7 themes via CSS variables)
+│   │   ├── tokens.css            # Design tokens & 7 themes via CSS variables
+│   │   ├── layout.css            # App shell, sidebar, topbar, model picker
+│   │   ├── chat.css              # Message bubbles, markdown, code blocks, composer
+│   │   ├── modals.css            # Auth, settings dropdown nav, Security tab, admin panel
+│   │   ├── drawer.css            # Canvas live-preview drawer
+│   │   ├── responsive.css        # Mobile & tablet breakpoints
 │   │   ├── charts.css
 │   │   └── slides.css
 │   └── js/
 │       ├── i18n.js               # Trilingual localization dictionaries (en, ru, ka)
 │       ├── state.js              # Constants, state, DOM refs, themes, API helper, toast, Ollama status
-│       ├── auth.js               # Auth modal, account, subscriptions, promos, admin panel, settings, memory
+│       ├── auth.js               # Auth modal, settings nav, Security tab, subscriptions, promos, admin, memory
 │       ├── voice.js              # Voice dictation, Voice↔Voice flag, edge-tts / Audio / Web Speech playback
-│       ├── render.js             # Markdown/code, <think> blocks, Pyodide runner, Canvas preview, variants carousel, inline edit
-│       ├── sidebar.js            # Chats, folders, search, pinning, incognito, model/search picker, sharing UI
+│       ├── render/               # markdown.js, code.js, messages.js (Pyodide, Canvas, variants, inline edit)
+│       ├── sidebar/              # chats.js, list.js, controls.js (folders, search, model/search picker, sharing)
 │       ├── chat.js               # SSE streaming, stop/abort, regeneration, message editing, variant switching
 │       ├── export.js             # Export dialog and MD/TXT/JSON/HTML/DOCX exporters
 │       ├── app.js                # Entry point: event binding, localization refresh, bootstrap
-│       ├── charts.js             # Charts Studio builder, AI assistant, Pyodide queue, export
-│       ├── slides.js             # Slides Studio 16:9 editor, AI generation/refinement, export
+│       ├── studio_common.js      # Shared studio helpers & server sync API client for Slides and Charts
+│       ├── charts/               # state.js, data.js, render.js, ai.js, projects.js (+ charts.js entry)
+│       ├── slides/               # state.js, projects.js, elements.js, canvas.js, inspector.js, ai.js, export.js (+ slides.js entry)
 │       └── pyodide-worker.js     # Isolated Web Worker for executing Python in the browser
 └── tests/
     ├── __init__.py
-    └── test_backend.py           # 87 unit, integration, security, and static frontend contract tests
+    ├── base.py                   # Shared test fixtures, client helpers, Ollama/search mocks
+    ├── test_auth.py              # Auth, password policy, sessions/logout, security events, CSRF, admin
+    ├── test_quotas.py            # Quotas, atomic promo codes, subscriptions
+    ├── test_chats.py             # Chats, folders, memory, sharing, variants, regenerate, feedback
+    ├── test_search.py            # Web search providers, query rewriting, SSRF protection
+    ├── test_files_export.py      # File parsing, vision, DOCX/PPTX/PDF export, TTS, static frontend checks
+    ├── test_studios.py           # Server-side Slides & Charts project sync CRUD, IDOR, size/count limits
+    └── test_audit_fixes.py       # Regression tests for security, concurrency, proxies, and stream limits
 ```
 
 ---
@@ -162,6 +204,7 @@ Copy `.env.example` to `.env` and adjust values as needed. No real secrets shoul
 | `POSTGRES_PASSWORD` | *(set in `.env`)* | PostgreSQL password (change before production use). |
 | `MAX_CONCURRENT_OLLAMA` | `2` | Max concurrent chat/vision requests sent to Ollama. |
 | `MAX_CONCURRENT_MEMORY_EXTRACT` | `1` | Max concurrent background memory extraction tasks. |
+| `TRUSTED_PROXIES` | `127.0.0.1,::1,172.16.0.0/12` *(in Docker / `.env.example`)* | Comma-separated trusted proxy IPs/CIDRs (e.g. Docker Compose bridge, Nginx, Cloudflare Tunnel). Controls when `X-Forwarded-For`, `X-Forwarded-Host`, and `X-Forwarded-Proto` are trusted for rate limiting, session IP logging, and CSRF Origin checks. |
 | `ILKOR_RATE_LIMIT_REGISTER` | `10` | Registration requests per minute (per IP). |
 | `ILKOR_RATE_LIMIT_CHAT` | `20` | Chat requests per minute (per user). |
 | `ILKOR_RATE_LIMIT_TTS` | `30` | TTS requests per minute (per user). |
@@ -172,49 +215,136 @@ Copy `.env.example` to `.env` and adjust values as needed. No real secrets shoul
 
 ---
 
-## Local Setup (SQLite)
+## Step-by-Step Installation Guide
 
-1. **Ensure Ollama is running** on your machine and your target model profiles are created (`ilkor-1.5-flash-lite`, `ilkor-flash-lite`, `ilkor-flash`, `ilkor-pro`, `ilkor-vision`).
-2. **Create/activate a virtual environment and install dependencies:**
+### Prerequisites
 
-   ```powershell
-   .\.venv\Scripts\Activate.ps1
-   pip install -r requirements.txt
-   ```
-
-3. **Run the server:**
-
-   ```powershell
-   .\.venv\Scripts\python.exe app.py
-   ```
-
-4. Open `http://127.0.0.1:8000` in your browser (`/charts` and `/slides` are also available). The first registered account automatically receives the `admin` role.
+- **[Ollama](https://ollama.com/download)** installed and running on your machine.
+- **Python 3.12+** (for local SQLite setup) **or** **Docker + Docker Compose** (for PostgreSQL deployment).
+- **Hardware guide:**
+  - *Minimal setup* (`1.5 Flash-Lite` + `1.5 Flash` + `Vision`): ~6–8 GB RAM / VRAM (uses `qwen3.5:2b` and `qwen3.5:4b`).
+  - *Full setup* (adds `1.0 Pro` + `1.0 Flash-Lite`): ~12–16 GB RAM / VRAM (adds `qwen3:8b` and `qwen2.5:3b`).
 
 ---
 
-## Docker Deployment (PostgreSQL)
+### Step 1 — Clone the Repository
 
-1. **Prepare environment configuration:**
+```bash
+git clone <your-repo-url>
+cd ai_site_protoypey
+```
+
+---
+
+### Step 2 — Download Ollama Models & Create Ilkor Profiles
+
+Ilkor AI does not call raw upstream model names directly — it uses custom Ollama profiles defined by the `Modelfile.*` files in the repository root.
+
+| Portal Mode | Ollama Profile Name | Base Model | Modelfile | Role | Required? |
+| --- | --- | --- | --- | --- | --- |
+| **Ilkor AI 1.5 Flash-Lite** | `ilkor-ai-1.5-flash-lite` | `qwen3.5:2b` | `Modelfile.1.5-flash-lite` | Ultra-fast answers & search query rewrite | **Recommended** |
+| **Ilkor AI 1.5 Flash** | `ilkor-ai-flash` | `qwen3.5:4b` | `Modelfile.flash` | Default daily model, Thinking mode & Auto-Router | **Required** |
+| **Ilkor Vision** | `ilkor-vision` | `qwen3.5:4b` | `Modelfile.vision` | Image analysis & OCR (shares base with Flash) | **Recommended** |
+| **Ilkor AI 1.0 Pro** | `ilkor-ai-pro` | `qwen3:8b` | `Modelfile.pro` | Deep reasoning, complex code & architecture | Optional (for Pro tier) |
+| **Ilkor AI 1.0 Flash-Lite** | `ilkor-ai-flash-lite` | `qwen2.5:3b` | `Modelfile.flash-lite` | Secondary lightweight legacy model | Optional |
+
+1. **Pull the base models** in Ollama:
+
+   *Minimal setup (fastest to get started — 2 downloads):*
+   ```bash
+   ollama pull qwen3.5:2b
+   ollama pull qwen3.5:4b
+   ```
+
+   *Full setup (also adds Pro and legacy 1.0 Flash-Lite):*
+   ```bash
+   ollama pull qwen3:8b
+   ollama pull qwen2.5:3b
+   ```
+
+2. **Create the Ilkor AI model profiles** from the repository root (run the commands matching the base models you pulled):
+
+   ```bash
+   ollama create ilkor-ai-1.5-flash-lite -f Modelfile.1.5-flash-lite
+   ollama create ilkor-ai-flash -f Modelfile.flash
+   ollama create ilkor-vision -f Modelfile.vision
+   ```
+
+   *If you pulled the full set, also run:*
+   ```bash
+   ollama create ilkor-ai-pro -f Modelfile.pro
+   ollama create ilkor-ai-flash-lite -f Modelfile.flash-lite
+   ```
+
+3. **Verify the profiles are installed:**
+
+   ```bash
+   ollama list
+   ```
+
+   You should see `ilkor-ai-1.5-flash-lite`, `ilkor-ai-flash`, `ilkor-vision` (and optionally `ilkor-ai-pro`, `ilkor-ai-flash-lite`) in the output.
+
+> **Tip:** Want to use a different base model (e.g. a smaller or larger quantization)? Just edit the `FROM ...` line inside the corresponding `Modelfile.*` and re-run `ollama create ...`.
+
+---
+
+### Step 3A — Local Run (SQLite, Recommended for Personal Use)
+
+**Windows (PowerShell):**
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python app.py
+```
+
+**Linux / macOS:**
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python app.py
+```
+
+Open **`http://127.0.0.1:8000`** in your browser:
+- Main chat: `http://127.0.0.1:8000/`
+- Charts Studio: `http://127.0.0.1:8000/charts`
+- Slides Studio: `http://127.0.0.1:8000/slides`
+
+**First Login:** Register your first account on the sign-in screen (password must be **at least 8 characters** and include **both letters and digits**, e.g. `MyPass123`). The first registered user automatically receives the **`admin`** role (unlimited quotas + access to the Admin Panel in Settings).
+
+---
+
+### Step 3B — Docker Deployment (PostgreSQL, Recommended for Production / Tunnel)
+
+1. **Create `.env` from the template:**
 
    ```bash
    cp .env.example .env
-   # Edit .env and set a strong POSTGRES_PASSWORD
    ```
 
-2. **Build and start the stack (`web` + `db`):**
+   Open `.env` and set at least:
+   - `POSTGRES_PASSWORD` — replace with a strong password.
+   - `TRUSTED_PROXIES` — defaults to `127.0.0.1,::1,172.16.0.0/12` (covers Docker Compose bridge, local Nginx, and Cloudflare Tunnel so `X-Forwarded-Proto` / `X-Forwarded-Host` / `X-Forwarded-For` and CSRF Origin checks work properly).
+
+2. **Make sure Ollama accepts connections from Docker:**
+   - On **Windows / macOS**, Ollama Desktop normally listens on localhost and is reachable via `host.docker.internal:11434`. If the portal shows Ollama as offline inside Docker, set the host environment variable `OLLAMA_HOST=0.0.0.0:11434` and restart Ollama.
+   - On **Linux**, ensure Ollama listens on the Docker bridge or `0.0.0.0:11434` (with firewall rules blocking public access to port `11434`).
+
+3. **Build and start the stack (`web` + `db`):**
 
    ```bash
    docker compose up -d --build web
    ```
 
-   - `web` listens on `http://127.0.0.1:8001` (ideal for pointing a **Cloudflare Tunnel** ingress rule directly to `http://127.0.0.1:8001`).
+   - `web` listens on **`http://127.0.0.1:8001`** (ideal for pointing a **Cloudflare Tunnel** ingress rule or Nginx reverse proxy directly to `http://127.0.0.1:8001`).
    - `db` runs **PostgreSQL 16 Alpine** with a persistent `ilkor_pgdata` volume and healthcheck.
    - `./dataset` is mounted into `/app/dataset` so `feedback.jsonl` persists across rebuilds.
    - `extra_hosts: ["host.docker.internal:host-gateway"]` connects the container to Ollama running on the host machine.
 
-3. **Optional — One-Time Migration from SQLite to PostgreSQL:**
+4. **Optional — One-Time Migration from SQLite to PostgreSQL:**
 
-   If you already have data in `database.db`, run the idempotent migration script once (it preserves IDs, timestamps, and hashed session tokens, and resets PostgreSQL sequences):
+   If you already have data in `database.db`, run the idempotent migration script once (it preserves IDs, timestamps, hashed session tokens, studio projects, and security events, and resets PostgreSQL sequences):
 
    ```bash
    docker compose exec -e DATABASE_URL="postgresql://ilkor:<password>@db:5432/ilkor_ai" web \
@@ -222,6 +352,18 @@ Copy `.env.example` to `.env` and adjust values as needed. No real secrets shoul
    ```
 
    *(Or run it from the host with `DATABASE_URL` pointing to your exposed PostgreSQL instance.)*
+
+---
+
+### Troubleshooting
+
+- **Portal says Ollama is offline or models are missing:**
+  - Verify Ollama is running (`ollama list`) and check that the profile names match the table above (`ilkor-ai-flash`, `ilkor-ai-1.5-flash-lite`, `ilkor-vision`, etc.) — pulling `qwen3.5:4b` alone is not enough until you run `ollama create`.
+  - In Docker, verify `OLLAMA_BASE_URL=http://host.docker.internal:11434` and that Ollama on the host is reachable from the container.
+- **403 CSRF Origin mismatch behind Nginx / Cloudflare Tunnel:**
+  - Check that `TRUSTED_PROXIES` includes your reverse proxy / Docker subnet IP (e.g. `127.0.0.1,::1,172.16.0.0/12`) and that your proxy forwards `Host` and `X-Forwarded-Proto`.
+- **Slow first response:**
+  - The first request loads the model into RAM/VRAM (`OLLAMA_KEEP_ALIVE=10m` keeps it warm for subsequent turns). If your machine has limited RAM, stick to the minimal setup (`1.5 Flash-Lite` + `1.5 Flash`).
 
 ---
 
@@ -239,7 +381,7 @@ On Windows PowerShell with the project venv:
 .\.venv\Scripts\python.exe -m unittest discover -s tests
 ```
 
-Current suite status: **87 tests passing**, covering authentication, hashed sessions, CSRF Origin checks, rate limiting, quotas & promo codes, PostgreSQL/SQLite query compatibility, web search & SSRF filtering, vision, `edge-tts` / `gTTS` fallback, public sharing & revocation, message editing & branch truncation, variant carousel persistence (including interrupted regenerations), Pyodide worker contracts, i18n trilingual symmetry (`en`/`ru`/`ka`), themes, and modular JS loading.
+Current suite status: **109 tests passing** across 7 test modules (`test_auth.py`, `test_quotas.py`, `test_chats.py`, `test_search.py`, `test_files_export.py`, `test_studios.py`, `test_audit_fixes.py`), covering authentication, password policy, hashed sessions & logout cleanup, security events, CSRF Origin & `TRUSTED_PROXIES` checks, rate limiting, atomic quotas & promo codes, studio project sync & IDOR protection, PostgreSQL/SQLite query compatibility, web search & SSRF filtering, magic-bytes file validation, vision, `edge-tts` / `gTTS` fallback, public sharing & revocation, message editing & branch truncation, variant carousel persistence (including interrupted regenerations), Pyodide worker contracts, i18n trilingual symmetry (`en`/`ru`/`ka`), themes, and modular JS loading.
 
 ---
 
