@@ -38,46 +38,6 @@ const STUDIO_MODEL_CATALOG = [
 ];
 const SLIDE_COUNT_OPTIONS = [4, 6, 8, 10, 12];
 
-function createCheckIconSvg(cls) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("class", cls);
-  svg.setAttribute("width", "14");
-  svg.setAttribute("height", "14");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2.25");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  const poly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-  poly.setAttribute("points", "20 6 9 17 4 12");
-  svg.appendChild(poly);
-  return svg;
-}
-
-function isFlashLiteModel(modelId) {
-  return /flash-lite/i.test(String(modelId || ""));
-}
-
-function getCatalogModelEntry(modelId) {
-  return STUDIO_MODEL_CATALOG.find((m) => m.id === modelId) || STUDIO_MODEL_CATALOG[2];
-}
-
-function formatStudioQuotaLabel(modelId) {
-  if (modelId === "auto") return "";
-  const meta = state.modelsMeta && state.modelsMeta[modelId];
-  if (!meta) return "";
-  if (meta.locked) return tr("model.lock_title");
-  const q = meta.quota;
-  if (!q) return "";
-  if (q.unlimited || state.isAdmin) return tr("model.unlimited");
-  if (Number.isFinite(q.limit) && Number.isFinite(q.remaining)) {
-    return `${q.remaining}/${q.limit}`;
-  }
-  return "";
-}
-
 function positionStudioPopover(triggerEl, popoverEl) {
   if (!triggerEl || !popoverEl) return;
   popoverEl.style.visibility = "hidden";
@@ -279,11 +239,6 @@ async function fetchStudioModels() {
   } catch {
     // Ignore network errors for guest/offline state
   }
-}
-
-function normalizeThinkingLevel(rawLevel) {
-  const val = String(rawLevel || "").trim().toLowerCase();
-  return THINKING_DEPTH_OPTIONS.includes(val) ? val : "auto";
 }
 
 function loadAiTogglePrefs() {
@@ -562,25 +517,6 @@ function syncAiTogglesUI() {
   syncThinkButtonUI(el.aiThinkBtn, modalModel);
   syncThinkButtonUI(el.improveThinkBtn, improveModel);
   syncSlidesThinkingDepthControls();
-}
-
-function parseSseBlock(rawBlock) {
-  const lines = String(rawBlock || "").split(/\r?\n/);
-  let eventName = "message";
-  const dataLines = [];
-  lines.forEach((line) => {
-    if (line.startsWith("event:")) {
-      eventName = line.slice(6).trim();
-    } else if (line.startsWith("data:")) {
-      dataLines.push(line.slice(5).trim());
-    }
-  });
-  if (dataLines.length === 0) return null;
-  try {
-    return { event: eventName, data: JSON.parse(dataLines.join("\n")) };
-  } catch {
-    return null;
-  }
 }
 
 function extractJsonFromAiReply(rawReply) {

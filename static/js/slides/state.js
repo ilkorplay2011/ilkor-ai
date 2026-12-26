@@ -1,29 +1,13 @@
 /* Ilkor AI — Presentation Studio: константы, темы слайдов, нормализаторы, state и DOM-ссылки. */
 "use strict";
 
-const STORAGE_THEME_KEY = "ilkor_theme";
-const LEGACY_THEME_KEY = "ilkor_ai_theme_v1";
-const STORAGE_LANG_KEY = "ilkor_lang";
 const STORAGE_PROJECTS_KEY = "ilkor_slide_projects_v1";
 const STORAGE_ACTIVE_PROJECT_KEY = "ilkor_slide_active_project_v1";
 const CHARTS_PROJECTS_KEY = "ilkor_chart_projects_v1";
-const TRANSFER_SLIDE_KEY = "ilkor_pending_slide_transfer";
 const CHAT_TO_SLIDES_KEY = "ilkor_pending_chat_to_slides";
 const STORAGE_AI_WEB_KEY = "ilkor_slides_ai_web_v1";
 const STORAGE_AI_THINK_KEY = "ilkor_slides_ai_think_v1";
 const STORAGE_AI_THINKING_LEVEL_KEY = "ilkor_slides_ai_thinking_level_v1";
-const STORAGE_SETTINGS_KEY = "ilkor_ai_settings_v1";
-const THINKING_DEPTH_OPTIONS = ["auto", "low", "medium", "high"];
-const VALID_THEMES = new Set([
-  "cream",
-  "light",
-  "dark",
-  "midnight",
-  "emerald",
-  "nordic",
-  "amethyst",
-]);
-const AUTOSAVE_MS = 400;
 
 function computeHexLuminance(hex) {
   const cleaned = String(hex || "").replace("#", "");
@@ -316,28 +300,6 @@ function getEffectiveSlideThemeKey(slide, deck) {
   if (sKey && SLIDE_THEMES[sKey]) return sKey;
   const dKey = deck && deck.theme ? String(deck.theme).trim() : "dark_pro";
   return SLIDE_THEMES[dKey] ? dKey : "dark_pro";
-}
-
-function tr(key, params) {
-  if (typeof window.t === "function") {
-    return window.t(key, params);
-  }
-  return key;
-}
-
-function currentLang() {
-  if (typeof window.getLang === "function") {
-    return window.getLang();
-  }
-  return "en";
-}
-
-function sanitizeUserScopeKey(raw) {
-  const cleaned = String(raw || "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._@-]+/g, "_");
-  return cleaned || "guest";
 }
 
 function createStarterDeck(lang) {

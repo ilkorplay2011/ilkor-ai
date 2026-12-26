@@ -1,29 +1,13 @@
 /* Ilkor AI — Chart Studio: константы, палитры, шаблоны, state, DOM-ссылки и базовые UI-хелперы. */
 "use strict";
 
-const STORAGE_THEME_KEY = "ilkor_theme";
-const LEGACY_THEME_KEY = "ilkor_ai_theme_v1";
-const STORAGE_LANG_KEY = "ilkor_lang";
 const SESSION_DRAFT_KEY = "ilkor_chart_draft_code";
 const STORAGE_PROJECTS_KEY = "ilkor_chart_projects_v1";
 const STORAGE_ACTIVE_PROJECT_KEY = "ilkor_chart_active_project_v1";
 const STORAGE_AI_WEB_KEY = "ilkor_charts_ai_web_v1";
 const STORAGE_AI_THINK_KEY = "ilkor_charts_ai_think_v1";
 const STORAGE_AI_THINKING_LEVEL_KEY = "ilkor_charts_ai_thinking_level_v1";
-const STORAGE_SETTINGS_KEY = "ilkor_ai_settings_v1";
-const THINKING_DEPTH_OPTIONS = ["auto", "low", "medium", "high"];
-const TRANSFER_SLIDE_KEY = "ilkor_pending_slide_transfer";
 const CHAT_TO_CHARTS_KEY = "ilkor_pending_chat_to_charts";
-const AUTOSAVE_MS = 400;
-const VALID_THEMES = new Set([
-  "cream",
-  "light",
-  "dark",
-  "midnight",
-  "emerald",
-  "nordic",
-  "amethyst",
-]);
 const DEBOUNCE_MS = 350;
 
 const PALETTES = {
@@ -53,20 +37,6 @@ const ASPECT_FIGSIZE = {
   "4:3": [8.0, 6.0],
   "1:1": [6.4, 6.4],
 };
-
-function tr(key, params) {
-  if (typeof window.t === "function") {
-    return window.t(key, params);
-  }
-  return key;
-}
-
-function currentLang() {
-  if (typeof window.getLang === "function") {
-    return window.getLang();
-  }
-  return "en";
-}
 
 function getLocalizedTemplates(lang) {
   if (lang === "ru") {
@@ -592,35 +562,6 @@ const el = {
   aiStatus: document.getElementById("charts-ai-status"),
   toastEl: document.getElementById("charts-toast"),
 };
-
-function showToast(message) {
-  if (!el.toastEl || !message) return;
-  if (state.toastTimer) {
-    clearTimeout(state.toastTimer);
-    state.toastTimer = null;
-  }
-  el.toastEl.textContent = message;
-  el.toastEl.classList.remove("hidden");
-  state.toastTimer = setTimeout(() => {
-    el.toastEl.classList.add("hidden");
-    state.toastTimer = null;
-  }, 3200);
-}
-
-function applyThemeFromStorage() {
-  let saved = "cream";
-  try {
-    saved =
-      localStorage.getItem(STORAGE_THEME_KEY) ||
-      localStorage.getItem(LEGACY_THEME_KEY) ||
-      document.documentElement.getAttribute("data-theme") ||
-      "cream";
-  } catch {
-    saved = "cream";
-  }
-  const nextTheme = VALID_THEMES.has(saved) ? saved : "cream";
-  document.documentElement.setAttribute("data-theme", nextTheme);
-}
 
 function syncLangUI() {
   if (typeof window.applyTranslations === "function") {

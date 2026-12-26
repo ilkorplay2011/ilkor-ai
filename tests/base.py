@@ -115,8 +115,12 @@ _APP_JS_MODULE_NAMES: tuple[str, ...] = (
     "state.js",
     "auth.js",
     "voice.js",
-    "render.js",
-    "sidebar.js",
+    "render/markdown.js",
+    "render/code.js",
+    "render/messages.js",
+    "sidebar/chats.js",
+    "sidebar/list.js",
+    "sidebar/controls.js",
     "chat.js",
     "export.js",
     "app.js",
@@ -132,6 +136,7 @@ def _read_app_js_bundle(repo_root: Path) -> str:
 
 
 _CHARTS_JS_MODULE_NAMES: tuple[str, ...] = (
+    "studio_common.js",
     "charts/state.js",
     "charts/data.js",
     "charts/render.js",
@@ -150,6 +155,7 @@ def _read_charts_js_bundle(repo_root: Path) -> str:
 
 
 _SLIDES_JS_MODULE_NAMES: tuple[str, ...] = (
+    "studio_common.js",
     "slides/state.js",
     "slides/projects.js",
     "slides/elements.js",

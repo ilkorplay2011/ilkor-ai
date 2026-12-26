@@ -1,49 +1,6 @@
 /* Ilkor AI — Presentation Studio: проекты, изоляция по аккаунтам, undo/redo-история, темы и лента миниатюр. */
 "use strict";
 
-function getScopedStorageKey(baseKey) {
-  const scope = sanitizeUserScopeKey(state.userScopeKey);
-  return `${baseKey}:${scope}`;
-}
-
-async function resolveUserScopeKey() {
-  try {
-    const res = await fetch("/api/auth/status", { credentials: "same-origin" });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.authenticated && data.user) {
-        const u = data.user;
-        const idPart = u.id !== undefined && u.id !== null ? String(u.id) : "";
-        const rawKey = idPart || u.username || u.email || "";
-        if (rawKey) {
-          state.userScopeKey = sanitizeUserScopeKey(rawKey);
-          return state.userScopeKey;
-        }
-      }
-      state.userScopeKey = "guest";
-      return state.userScopeKey;
-    }
-  } catch {
-    // Fallback below
-  }
-  try {
-    const meRes = await fetch("/api/auth/me", { credentials: "same-origin" });
-    if (meRes.ok) {
-      const meData = await meRes.json();
-      if (meData && meData.user) {
-        const u = meData.user;
-        const idPart = u.id !== undefined && u.id !== null ? String(u.id) : "";
-        state.userScopeKey = sanitizeUserScopeKey(idPart || u.username || u.email || "");
-        return state.userScopeKey;
-      }
-    }
-  } catch {
-    // Fallback to guest
-  }
-  state.userScopeKey = "guest";
-  return state.userScopeKey;
-}
-
 function migrateLegacySlideProjectsIfNeeded() {
   if (state.userScopeKey === "guest") return;
   try {
@@ -79,32 +36,6 @@ function getActiveSlide() {
     state.activeSlideIndex = 0;
   }
   return deck.slides[state.activeSlideIndex];
-}
-
-function showToast(message) {
-  if (!el.toastEl || !message) return;
-  if (state.toastTimer) clearTimeout(state.toastTimer);
-  el.toastEl.textContent = message;
-  el.toastEl.classList.remove("hidden");
-  state.toastTimer = setTimeout(() => {
-    el.toastEl.classList.add("hidden");
-    state.toastTimer = null;
-  }, 3200);
-}
-
-function applyThemeFromStorage() {
-  let saved = "cream";
-  try {
-    saved =
-      localStorage.getItem(STORAGE_THEME_KEY) ||
-      localStorage.getItem(LEGACY_THEME_KEY) ||
-      document.documentElement.getAttribute("data-theme") ||
-      "cream";
-  } catch {
-    saved = "cream";
-  }
-  const nextTheme = VALID_THEMES.has(saved) ? saved : "cream";
-  document.documentElement.setAttribute("data-theme", nextTheme);
 }
 
 function syncUndoRedoButtons() {
@@ -279,11 +210,6 @@ function syncLangUI() {
 
 function generateProjectId() {
   return `deck_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function setSaveStatus(statusKey) {
-  if (!el.saveStatusEl) return;
-  el.saveStatusEl.textContent = statusKey ? tr(statusKey) : "";
 }
 
 function readProjectsFromStorage() {

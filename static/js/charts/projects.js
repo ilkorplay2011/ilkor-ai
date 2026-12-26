@@ -44,66 +44,6 @@ function createProjectSvgIcon(kind) {
   return svg;
 }
 
-function setSaveStatus(statusKey) {
-  if (!el.saveStatusEl) return;
-  if (!statusKey) {
-    el.saveStatusEl.textContent = "";
-    return;
-  }
-  el.saveStatusEl.textContent = tr(statusKey);
-}
-
-function sanitizeUserScopeKey(raw) {
-  const cleaned = String(raw || "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._@-]+/g, "_");
-  return cleaned || "guest";
-}
-
-function getScopedStorageKey(baseKey) {
-  const scope = sanitizeUserScopeKey(state.userScopeKey);
-  return `${baseKey}:${scope}`;
-}
-
-async function resolveUserScopeKey() {
-  try {
-    const res = await fetch("/api/auth/status", { credentials: "same-origin" });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.authenticated && data.user) {
-        const u = data.user;
-        const idPart = u.id !== undefined && u.id !== null ? String(u.id) : "";
-        const rawKey = idPart || u.username || u.email || "";
-        if (rawKey) {
-          state.userScopeKey = sanitizeUserScopeKey(rawKey);
-          return state.userScopeKey;
-        }
-      }
-      state.userScopeKey = "guest";
-      return state.userScopeKey;
-    }
-  } catch {
-    // Fallback below
-  }
-  try {
-    const meRes = await fetch("/api/auth/me", { credentials: "same-origin" });
-    if (meRes.ok) {
-      const meData = await meRes.json();
-      if (meData && meData.user) {
-        const u = meData.user;
-        const idPart = u.id !== undefined && u.id !== null ? String(u.id) : "";
-        state.userScopeKey = sanitizeUserScopeKey(idPart || u.username || u.email || "");
-        return state.userScopeKey;
-      }
-    }
-  } catch {
-    // Fallback to guest
-  }
-  state.userScopeKey = "guest";
-  return state.userScopeKey;
-}
-
 function migrateLegacyChartProjectsIfNeeded() {
   if (state.userScopeKey === "guest") return;
   try {

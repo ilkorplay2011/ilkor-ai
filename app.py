@@ -65,8 +65,12 @@ _APP_MODULE_SCRIPTS: tuple[str, ...] = (
     "state.js",
     "auth.js",
     "voice.js",
-    "render.js",
-    "sidebar.js",
+    "render/markdown.js",
+    "render/code.js",
+    "render/messages.js",
+    "sidebar/chats.js",
+    "sidebar/list.js",
+    "sidebar/controls.js",
     "chat.js",
     "export.js",
     "app.js",
@@ -76,6 +80,7 @@ _APP_MODULE_LINK_RES: dict[str, re.Pattern[str]] = {
     for name in _APP_MODULE_SCRIPTS
 }
 _CHARTS_MODULE_SCRIPTS: tuple[str, ...] = (
+    "studio_common.js",
     "charts/state.js",
     "charts/data.js",
     "charts/render.js",
@@ -88,6 +93,7 @@ _CHARTS_MODULE_LINK_RES: dict[str, re.Pattern[str]] = {
     for name in _CHARTS_MODULE_SCRIPTS
 }
 _SLIDES_MODULE_SCRIPTS: tuple[str, ...] = (
+    "studio_common.js",
     "slides/state.js",
     "slides/projects.js",
     "slides/elements.js",
