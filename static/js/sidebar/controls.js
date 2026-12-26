@@ -264,27 +264,6 @@ function renderModelPicker() {
     }
   }
 
-  if (el.modelPickerTriggerQuota) {
-    const activeKey = state.mode === "manual" ? normalizeModelId(state.manualModel) : "auto";
-    const tDisp = state.user ? getEffectiveQuotaDisplay(activeKey, state.user.quota || {}) : null;
-    if (el.modelPickerTrigger && tDisp && tDisp.tooltip) {
-      el.modelPickerTrigger.title = tDisp.tooltip;
-    }
-    if (tDisp && tDisp.showTriggerBadge && tDisp.label) {
-      el.modelPickerTriggerQuota.textContent = tDisp.label;
-      el.modelPickerTriggerQuota.title = tDisp.tooltip || "";
-      el.modelPickerTriggerQuota.classList.toggle(
-        "is-empty",
-        !tDisp.unlimited && Number(tDisp.remaining ?? 0) <= 0
-      );
-      el.modelPickerTriggerQuota.classList.remove("hidden");
-    } else {
-      el.modelPickerTriggerQuota.textContent = "";
-      el.modelPickerTriggerQuota.title = "";
-      el.modelPickerTriggerQuota.classList.add("hidden");
-    }
-  }
-
   const hasPro = userHasProAccess();
   const proBlocked = isProAccessBlockedForUser(state.user);
   const mainModels = models.filter(

@@ -462,15 +462,20 @@ def get_user_by_session_token(
         conn.close()
 
 
-def delete_session(token: str, db_path: Path | None = None) -> None:
-    """Удаляет сессию по SHA-256 хэшу токена при выходе из аккаунта."""
-    if not token:
-        return
-    token_hash = hash_session_token(token)
+def delete_session(token: str, db_path: Path | None = None) -> int:
+    """Удаляет сессию по SHA-256 хэшу токена (и на случай legacy-строк — по сырому токену)."""
+    clean_token = str(token or "").strip()
+    if not clean_token:
+        return 0
+    token_hash = hash_session_token(clean_token)
     conn = _connect(db_path)
     try:
-        with conn:
-            conn.execute("DELETE FROM sessions WHERE token = ?;", (token_hash,))
+        with _immediate_tx(conn):
+            cur = conn.execute(
+                "DELETE FROM sessions WHERE token = ? OR token = ?;",
+                (token_hash, clean_token),
+            )
+            return max(0, int(cur.rowcount))
     finally:
         conn.close()
 
@@ -480,12 +485,13 @@ def list_user_sessions(
     current_token: str | None = None,
     db_path: Path | None = None,
 ) -> list[dict]:
-    """Возвращает активные сессии пользователя (без токенов/хэшей), помечая текущую is_current."""
-    now_iso = _utc_now_iso()
+    """Возвращает активные (не истёкшие) сессии пользователя без токенов/хэшей, помечая is_current."""
+    now = _utc_now()
+    now_iso = now.isoformat()
     current_hash = hash_session_token(current_token) if current_token else ""
     conn = _connect(db_path)
     try:
-        with conn:
+        with _immediate_tx(conn):
             conn.execute(
                 "DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?;",
                 (int(user_id), now_iso),
@@ -501,8 +507,14 @@ def list_user_sessions(
         ).fetchall()
 
         sessions: list[dict] = []
+        expired_hashes: list[str] = []
         for r in rows:
             tok_hash = str(r["token"] or "")
+            exp_dt = _parse_iso_utc(r["expires_at"])
+            if exp_dt is None or exp_dt <= now:
+                if tok_hash:
+                    expired_hashes.append(tok_hash)
+                continue
             pub_id = str(r["session_id"] or "") or _derive_public_session_id(tok_hash)
             if not r["session_id"] and tok_hash:
                 try:
@@ -523,6 +535,13 @@ def list_user_sessions(
                     "is_current": bool(current_hash and tok_hash == current_hash),
                 }
             )
+        if expired_hashes:
+            try:
+                with _immediate_tx(conn):
+                    for eh in expired_hashes:
+                        conn.execute("DELETE FROM sessions WHERE token = ?;", (eh,))
+            except Exception:
+                pass
         sessions.sort(key=lambda s: (not s["is_current"],), reverse=False)
         return sessions
     finally:

@@ -833,8 +833,8 @@ class QuotaTests(IlkorPortalTestCase):
             'Ключ "model.quota_auto_pool_title" должен быть переведён на en, ru и ka',
         )
 
-        # Проверяем, что оба бейджа (верхний триггер и сайдбар) и карточка Авто используют getEffectiveQuotaDisplay
-        self.assertGreaterEqual(app_js.count("getEffectiveQuotaDisplay("), 4)
+        # Проверяем, что хелпер сайдбара и карточка Авто используют getEffectiveQuotaDisplay
+        self.assertGreaterEqual(app_js.count("getEffectiveQuotaDisplay("), 3)
 
         norm_start = app_js.index("function normalizeModelId(")
         norm_end = app_js.index("function isSecondaryModelId(")

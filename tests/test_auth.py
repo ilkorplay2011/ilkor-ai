@@ -565,7 +565,7 @@ class AuthTests(IlkorPortalTestCase):
 
             pw8 = client.post(
                 "/api/auth/register",
-                json={"username": "pw_len_user", "password": "12345678"},
+                json={"username": "pw_len_user", "password": "abc12345"},
                 headers={"Origin": "http://testserver"},
             )
             self.assertEqual(pw8.status_code, 201)
@@ -1038,6 +1038,86 @@ class AuthTests(IlkorPortalTestCase):
             )
             bob_ev = client.get("/api/auth/security-events", headers=bob_headers).json()["events"]
             self.assertEqual(bob_ev, [])
+
+    def test_logout_deletes_session_and_password_policy_letters_and_digits(self) -> None:
+        with TestClient(app) as client:
+            # 1. Регистрация отклоняет пароли только из цифр или только из букв
+            for bad_pw in ("12345678", "abcdefgh"):
+                r_bad = client.post(
+                    "/api/auth/register",
+                    json={"username": "policy_user", "password": bad_pw},
+                    headers={"Origin": "http://testserver"},
+                )
+                self.assertEqual(r_bad.status_code, 400)
+                self.assertEqual(r_bad.json().get("error_code"), "password_needs_letters_and_digits")
+
+            # Принимает латиницу+цифры и кириллицу+цифры
+            r_ok_lat = client.post(
+                "/api/auth/register",
+                json={"username": "policy_lat", "password": "abc12345"},
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_ok_lat.status_code, 201)
+            tok1 = r_ok_lat.cookies.get(SESSION_COOKIE_NAME) or ""
+            self.assertTrue(tok1)
+
+            # 2. Logout удаляет текущую сессию из БД и чистит cookie
+            r_out = client.post(
+                "/api/auth/logout",
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_out.status_code, 200)
+            self.assertTrue(r_out.json().get("logged_out"))
+
+            # Старый токен больше не работает
+            self.assertEqual(
+                client.get("/api/auth/me", headers=self._auth_headers(tok1)).status_code,
+                401,
+            )
+
+            # После повторного входа в GET /api/auth/sessions только 1 (новая) сессия
+            r_relogin = client.post(
+                "/api/auth/login",
+                json={"username": "policy_lat", "password": "abc12345"},
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_relogin.status_code, 200)
+            tok2 = r_relogin.cookies.get(SESSION_COOKIE_NAME) or ""
+            self.assertTrue(tok2)
+            self.assertNotEqual(tok1, tok2)
+
+            sess_res = client.get("/api/auth/sessions", headers=self._auth_headers(tok2))
+            self.assertEqual(sess_res.status_code, 200)
+            sessions = sess_res.json()["sessions"]
+            self.assertEqual(len(sessions), 1)
+            self.assertTrue(sessions[0]["is_current"])
+
+            # 3. Смена пароля также отклоняет 12345678 / abcdefgh и принимает Пароль123
+            for bad_pw in ("12345678", "abcdefgh"):
+                r_pw_bad = client.post(
+                    "/api/auth/password",
+                    json={"current_password": "abc12345", "new_password": bad_pw},
+                    headers=self._auth_headers(tok2),
+                )
+                self.assertEqual(r_pw_bad.status_code, 400)
+                self.assertEqual(r_pw_bad.json().get("error_code"), "password_needs_letters_and_digits")
+
+            r_pw_ok = client.post(
+                "/api/auth/password",
+                json={"current_password": "abc12345", "new_password": "Пароль123"},
+                headers=self._auth_headers(tok2),
+            )
+            self.assertEqual(r_pw_ok.status_code, 200)
+            self.assertTrue(r_pw_ok.json().get("changed"))
+
+            # Регистрация с кириллическим паролем тоже проходит
+            client.cookies.clear()
+            r_ok_cyr = client.post(
+                "/api/auth/register",
+                json={"username": "policy_cyr", "password": "Пароль123"},
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_ok_cyr.status_code, 201)
 
 
 if __name__ == "__main__":

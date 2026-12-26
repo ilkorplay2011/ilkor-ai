@@ -211,33 +211,26 @@
         </button>
       </div>
 
-      <!-- Account card, quota summary, and settings button -->
+      <!-- Account card and settings button -->
       <div id="account-card" class="account-card hidden">
         <div class="account-top">
           <div class="account-identity">
             <span id="account-username" class="account-username">user</span>
-            <span id="account-role-badge" class="role-pill">User</span>
             <span id="account-pro-badge" class="pro-pill hidden">PRO</span>
           </div>
-          <span id="quota-badge" class="quota-pill">20/20</span>
-        </div>
-        <div class="account-actions">
-          <button id="open-settings-btn" class="account-btn" type="button">
-            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <button
+            id="open-settings-btn"
+            class="icon-btn account-settings-btn"
+            type="button"
+            title="Settings"
+            aria-label="Settings"
+            data-i18n-title="sidebar.settings"
+            data-i18n-aria-label="sidebar.settings"
+          >
+            <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="3"></circle>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
             </svg>
-            <span data-i18n="sidebar.settings">Settings</span>
-          </button>
-          <button
-            id="logout-btn"
-            class="account-btn account-btn-muted"
-            type="button"
-            title="Sign out of account"
-            data-i18n="sidebar.logout"
-            data-i18n-title="sidebar.logout_title"
-          >
-            Log out
           </button>
         </div>
       </div>
@@ -285,7 +278,6 @@
               </span>
               <span id="model-picker-trigger-name" class="model-picker-trigger-name" data-i18n="topbar.auto">Auto</span>
               <span id="model-picker-trigger-badge" class="model-size-badge badge-tone-auto">Auto</span>
-              <span id="model-picker-trigger-quota" class="model-quota-pill hidden"></span>
               <svg
                 class="model-picker-chevron"
                 width="14"
@@ -322,7 +314,7 @@
           <div id="share-controls" class="share-controls">
             <button
               id="share-chat-btn"
-              class="topbar-action-btn share-chat-btn"
+              class="topbar-action-btn topbar-icon-btn share-chat-btn"
               type="button"
               title="Share conversation link"
               aria-label="Share conversation"
@@ -336,11 +328,10 @@
                 <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
                 <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
               </svg>
-              <span class="topbar-action-label" data-i18n="topbar.share">Share</span>
             </button>
             <button
               id="unshare-chat-btn"
-              class="topbar-action-btn unshare-chat-btn hidden"
+              class="topbar-action-btn topbar-icon-btn unshare-chat-btn hidden"
               type="button"
               title="Disable public link"
               aria-label="Disable public link"
@@ -358,7 +349,7 @@
           <div id="export-menu" class="export-menu">
             <button
               id="export-menu-trigger"
-              class="topbar-action-btn export-menu-trigger"
+              class="topbar-action-btn topbar-icon-btn export-menu-trigger"
               type="button"
               aria-haspopup="menu"
               aria-expanded="false"
@@ -372,10 +363,6 @@
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                 <polyline points="7 10 12 15 17 10"></polyline>
                 <line x1="12" y1="15" x2="12" y2="3"></line>
-              </svg>
-              <span class="topbar-action-label" data-i18n="topbar.export">Export</span>
-              <svg class="export-menu-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="6 9 12 15 18 9"></polyline>
               </svg>
             </button>
 
@@ -1683,6 +1670,27 @@
           <div class="security-card">
             <h3 class="security-section-title" data-i18n="security.events_title">Security Activity</h3>
             <div id="security-events-list" class="security-list"></div>
+          </div>
+
+          <div class="security-card security-logout-card">
+            <div class="security-card-head security-password-head">
+              <div class="security-password-summary">
+                <h3 class="security-section-title" data-i18n="security.logout_title">Account Session</h3>
+                <p class="security-section-desc" data-i18n="security.logout_desc">
+                  Sign out of your account on this device.
+                </p>
+              </div>
+              <button
+                id="logout-btn"
+                class="danger-outline-btn"
+                type="button"
+                title="Sign out of account"
+                data-i18n="security.logout_btn"
+                data-i18n-title="sidebar.logout_title"
+              >
+                Sign out of account
+              </button>
+            </div>
           </div>
         </section>
 

@@ -215,6 +215,40 @@ def _set_session_cookie(response: Response, token: str, *, secure: bool = False)
     )
 
 
+def _clear_session_cookie(response: Response, *, secure: bool = False) -> None:
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=secure,
+    )
+
+
+def validate_password_policy(password: str) -> None:
+    """Единая проверка требований к паролю для регистрации и смены пароля."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise auth_http_error(
+            400,
+            "password_too_short",
+            f"Пароль должен содержать минимум {MIN_PASSWORD_LENGTH} символов.",
+        )
+    if len(password) > MAX_PASSWORD_LENGTH:
+        raise auth_http_error(
+            400,
+            "password_too_long",
+            f"Пароль не должен превышать {MAX_PASSWORD_LENGTH} символов.",
+        )
+    has_letter = any(ch.isalpha() for ch in password)
+    has_digit = any(ch.isdigit() for ch in password)
+    if not (has_letter and has_digit):
+        raise auth_http_error(
+            400,
+            "password_needs_letters_and_digits",
+            "Пароль должен содержать хотя бы одну букву и хотя бы одну цифру.",
+        )
+
+
 def _get_rate_bucket(request: Request, attr_name: str) -> dict[str, list[float]]:
     bucket = getattr(request.app.state, attr_name, None)
     if not isinstance(bucket, dict):
@@ -283,7 +317,7 @@ async def auth_status(request: Request, response: Response) -> dict:
         token = extract_session_token(request)
         if token:
             await asyncio.to_thread(delete_session, token, db_path)
-        response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+        _clear_session_cookie(response, secure=_is_https_request(request))
         return {
             "has_users": users_exist,
             "authenticated": False,
@@ -324,18 +358,7 @@ async def register_user(
             "invalid_username",
             "Логин должен содержать 3–32 символа (буквы, цифры, _, -, .).",
         )
-    if len(password) < MIN_PASSWORD_LENGTH:
-        raise auth_http_error(
-            400,
-            "password_too_short",
-            f"Пароль должен содержать минимум {MIN_PASSWORD_LENGTH} символов.",
-        )
-    if len(password) > MAX_PASSWORD_LENGTH:
-        raise auth_http_error(
-            400,
-            "password_too_long",
-            f"Пароль не должен превышать {MAX_PASSWORD_LENGTH} символов.",
-        )
+    validate_password_policy(password)
     if payload.confirm_password is not None and payload.confirm_password != password:
         raise auth_http_error(
             400,
@@ -502,11 +525,20 @@ async def login_user(
 
 @router.post("/auth/logout")
 async def logout_user(request: Request, response: Response) -> dict:
-    """Завершает текущую сессию пользователя."""
-    token = extract_session_token(request)
-    if token:
-        await asyncio.to_thread(delete_session, token, request.app.state.db_path)
-    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    """Завершает текущую сессию пользователя, удаляя токен из БД и очищая cookie."""
+    tokens_to_delete: list[str] = []
+    cookie_token = (request.cookies.get(SESSION_COOKIE_NAME) or "").strip()
+    if cookie_token:
+        tokens_to_delete.append(cookie_token)
+    extracted_token = (extract_session_token(request) or "").strip()
+    if extracted_token and extracted_token not in tokens_to_delete:
+        tokens_to_delete.append(extracted_token)
+
+    db_path = request.app.state.db_path
+    for tok in tokens_to_delete:
+        await asyncio.to_thread(delete_session, tok, db_path)
+
+    _clear_session_cookie(response, secure=_is_https_request(request))
     return {"logged_out": True}
 
 
@@ -549,14 +581,9 @@ async def change_password(
     new_pw = payload.new_password or ""
     if not current_pw or not new_pw:
         raise auth_http_error(400, "missing_fields", "Заполните текущий и новый пароль.")
-    if len(new_pw) < MIN_PASSWORD_LENGTH:
-        raise auth_http_error(
-            400,
-            "password_too_short",
-            f"Пароль должен содержать не менее {MIN_PASSWORD_LENGTH} символов.",
-        )
-    if len(new_pw) > MAX_PASSWORD_LENGTH or len(current_pw) > MAX_PASSWORD_LENGTH:
+    if len(current_pw) > MAX_PASSWORD_LENGTH:
         raise auth_http_error(400, "password_too_long", "Пароль слишком длинный.")
+    validate_password_policy(new_pw)
 
     db_path = request.app.state.db_path
     user_with_hash = await asyncio.to_thread(get_user_by_username, user["username"], db_path)

@@ -23,6 +23,7 @@ function handleSessionExpired() {
   closeExportMenu();
   closeChatContextMenu();
   closeFolderModal();
+  closeSettingsModal();
   stopActivePythonRun(false);
   state.isIncognito = false;
   state.incognitoMessages = [];
@@ -200,10 +201,6 @@ function renderAccountCard() {
   el.accountUsername.textContent = u.username;
   renderWelcomeGreeting();
 
-  const roleMeta = ROLE_META[u.role] || { label: u.role, icon: "user" };
-  el.accountRoleBadge.className = `role-pill role-${u.role}`;
-  setButtonIconText(el.accountRoleBadge, roleMeta.icon, roleMeta.label, "ui-icon-xs");
-
   el.accountProBadge.classList.toggle("hidden", u.plan !== "pro");
   el.adminTabBtn.classList.toggle("hidden", u.role !== "admin");
 
@@ -327,6 +324,10 @@ async function submitAuthForm(event) {
     }
     if (password.length < 8) {
       showAuthError("password_too_short");
+      return;
+    }
+    if (!(/\p{L}/u.test(password) && /\d/.test(password))) {
+      showAuthError("password_needs_letters_and_digits");
       return;
     }
   }
@@ -1441,17 +1442,22 @@ function updateSecurityPasswordStrengthUI() {
     el.securityPwStrength.classList.remove("is-weak", "is-medium", "is-strong");
     return;
   }
+  const hasLetter = /\p{L}/u.test(val);
+  const hasDigit = /\d/.test(val);
   let score = 0;
   if (val.length >= 8) score += 1;
   if (val.length >= 12) score += 1;
-  if (/[A-Z]/.test(val) && /[a-z]/.test(val)) score += 1;
-  if (/\d/.test(val)) score += 1;
-  if (/[^A-Za-z0-9]/.test(val)) score += 1;
+  if (/[A-Z\u0410-\u042F\u0401]/.test(val) && /[a-z\u0430-\u044F\u0451]/.test(val)) score += 1;
+  if (hasDigit) score += 1;
+  if (/[^\p{L}\d]/u.test(val)) score += 1;
 
   el.securityPwStrength.classList.remove("hidden", "is-weak", "is-medium", "is-strong");
-  if (val.length < 8 || score <= 2) {
+  if (val.length < 8 || !hasLetter || !hasDigit || score <= 2) {
     el.securityPwStrength.classList.add("is-weak");
-    el.securityPwStrengthLabel.textContent = tr("security.pw_strength_weak");
+    el.securityPwStrengthLabel.textContent =
+      val.length >= 8 && (!hasLetter || !hasDigit)
+        ? tr("security.pw_needs_letters_and_digits_short")
+        : tr("security.pw_strength_weak");
   } else if (score <= 3) {
     el.securityPwStrength.classList.add("is-medium");
     el.securityPwStrengthLabel.textContent = tr("security.pw_strength_medium");
@@ -1476,6 +1482,12 @@ async function submitSecurityPasswordChange(event) {
 
   if (newPassword !== confirmPassword) {
     el.securityPwMsg.textContent = tr("security.pw_mismatch");
+    el.securityPwMsg.classList.add("is-error");
+    el.securityPwMsg.classList.remove("hidden");
+    return;
+  }
+  if (!(/\p{L}/u.test(newPassword) && /\d/.test(newPassword))) {
+    el.securityPwMsg.textContent = tr("auth.errors.password_needs_letters_and_digits");
     el.securityPwMsg.classList.add("is-error");
     el.securityPwMsg.classList.remove("hidden");
     return;

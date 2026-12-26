@@ -471,7 +471,6 @@ const el = {
   modelPickerTriggerIcon: document.getElementById("model-picker-trigger-icon"),
   modelPickerTriggerName: document.getElementById("model-picker-trigger-name"),
   modelPickerTriggerBadge: document.getElementById("model-picker-trigger-badge"),
-  modelPickerTriggerQuota: document.getElementById("model-picker-trigger-quota"),
   modelPickerPopover: document.getElementById("model-picker-popover"),
   modelPickerList: document.getElementById("model-picker-list"),
   modelPickerSecondary: document.getElementById("model-picker-secondary"),
@@ -510,9 +509,7 @@ const el = {
   // Аккаунт и модальное окно входа
   accountCard: document.getElementById("account-card"),
   accountUsername: document.getElementById("account-username"),
-  accountRoleBadge: document.getElementById("account-role-badge"),
   accountProBadge: document.getElementById("account-pro-badge"),
-  quotaBadge: document.getElementById("quota-badge"),
   openSettingsBtn: document.getElementById("open-settings-btn"),
   logoutBtn: document.getElementById("logout-btn"),
   authOverlay: document.getElementById("auth-overlay"),
@@ -1164,6 +1161,7 @@ async function apiJson(url, options = {}) {
     : { "Content-Type": "application/json", ...(options.headers || {}) };
 
   const response = await fetch(url, {
+    credentials: "same-origin",
     ...options,
     headers,
   });
