@@ -318,6 +318,11 @@
       "api.errors.invalid_promo_code": "Invalid promo code format.",
       "api.errors.tts_unavailable": "Failed to synthesize speech. Please try again later.",
       "api.errors.too_many_concurrent_streams": "Another response is already being generated for your account. Wait for it to finish or stop it first.",
+      "api.errors.studio_project_too_large": "Project exceeds the maximum allowed size for cloud sync.",
+      "api.errors.studio_project_limit_reached": "Maximum number of projects reached for this studio. Delete unused projects first.",
+      "api.errors.studio_project_not_found": "Studio project not found.",
+      "api.errors.invalid_studio_type": "Invalid studio type.",
+      "studio.sync_offline_fallback": "Saved locally (offline)",
 
       // Settings Tabs
       "settings.title": "Portal Settings",
@@ -1521,6 +1526,11 @@
       "api.errors.invalid_promo_code": "Некорректный формат промокода.",
       "api.errors.tts_unavailable": "Не удалось синтезировать речь. Попробуйте позже.",
       "api.errors.too_many_concurrent_streams": "У вас уже выполняется генерация ответа. Дождитесь её завершения или остановите текущий поток.",
+      "api.errors.studio_project_too_large": "Размер проекта превышает допустимый лимит для сохранения на сервере.",
+      "api.errors.studio_project_limit_reached": "Достигнут лимит проектов для этой студии. Удалите лишние проекты.",
+      "api.errors.studio_project_not_found": "Проект студии не найден.",
+      "api.errors.invalid_studio_type": "Неподдерживаемый тип студии.",
+      "studio.sync_offline_fallback": "Сохранено локально (офлайн)",
 
       // Settings Tabs
       "settings.title": "Настройки портала",
@@ -2724,6 +2734,11 @@
       "api.errors.invalid_promo_code": "პრომოკოდის არასწორი ფორმატი.",
       "api.errors.tts_unavailable": "ხმის სინთეზი ვერ მოხერხდა. სცადეთ მოგვიანებით.",
       "api.errors.too_many_concurrent_streams": "თქვენს ანგარიშზე პასუხის გენერაცია უკვე მიმდინარეობს. დაელოდეთ დასრულებას ან შეაჩერეთ მიმდინარე ნაკადი.",
+      "api.errors.studio_project_too_large": "პროექტის ზომა აღემატება სერვერზე შენახვის დასაშვებ ლიმიტს.",
+      "api.errors.studio_project_limit_reached": "მიღწეულია ამ სტუდიის პროექტების მაქსიმალური რაოდენობა. წაშალეთ ზედმეტი პროექტები.",
+      "api.errors.studio_project_not_found": "სტუდიის პროექტი ვერ მოიძებნა.",
+      "api.errors.invalid_studio_type": "სტუდიის არასწორი ტიპი.",
+      "studio.sync_offline_fallback": "შენახულია ლოკალურად (ოფლაინ)",
 
       // Settings Tabs
       "settings.title": "პორტალის პარამეტრები",

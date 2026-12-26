@@ -174,6 +174,19 @@ TABLE_SPECS: list[tuple[str, list[tuple[str, Any]]]] = [
         ],
     ),
     (
+        "studio_projects",
+        [
+            ("id", ""),
+            ("user_id", None),
+            ("studio_type", "slides"),
+            ("title", ""),
+            ("data_json", "{}"),
+            ("size_bytes", 0),
+            ("created_at", ""),
+            ("updated_at", ""),
+        ],
+    ),
+    (
         "admin_logs",
         [
             ("id", None),
@@ -328,6 +341,16 @@ def _normalize_row(
     if table_name == "global_memory":
         uid = out.get("user_id")
         if uid is None or int(uid) not in valid_user_ids:
+            return None
+        return out
+
+    if table_name == "studio_projects":
+        uid = out.get("user_id")
+        if uid is None or int(uid) not in valid_user_ids:
+            return None
+        if str(out.get("studio_type") or "") not in ("slides", "charts"):
+            return None
+        if not str(out.get("id") or "").strip():
             return None
         return out
 

@@ -1053,7 +1053,15 @@ async function bootstrap() {
   await resolveUserScopeKey();
   migrateLegacySlideProjectsIfNeeded();
 
-  state.projects = readProjectsFromStorage();
+  const localProjects = readProjectsFromStorage();
+  const syncedProjects = await syncStudioProjectsWithServer(
+    "slides",
+    localProjects,
+    (p) => p.title || ""
+  );
+  state.projects = Array.isArray(syncedProjects)
+    ? syncedProjects.filter((p) => p && typeof p === "object" && p.id && Array.isArray(p.slides))
+    : localProjects;
   let activeId = "";
   try {
     activeId = localStorage.getItem(getScopedStorageKey(STORAGE_ACTIVE_PROJECT_KEY)) || "";
@@ -1072,10 +1080,12 @@ async function bootstrap() {
     state.projects = [firstProj];
     state.activeProjectId = firstProj.id;
     writeProjectsToStorage();
+    persistSlideProjectToServer(firstProj);
   } else {
     const found = state.projects.find((p) => p.id === activeId) || state.projects[0];
     found.slides = found.slides.map(normalizeSlideSpec);
     state.activeProjectId = found.id;
+    writeProjectsToStorage();
   }
 
   state.activeSlideIndex = 0;

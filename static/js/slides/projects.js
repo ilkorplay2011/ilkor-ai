@@ -236,13 +236,36 @@ function writeProjectsToStorage() {
   }
 }
 
+function persistSlideProjectToServer(project) {
+  if (!project || !project.id || !isAuthenticatedStudioUser()) return;
+  studioApiSaveProject("slides", project.id, project.title || "", project)
+    .then(() => {
+      if (state.activeProjectId === project.id) {
+        setSaveStatus("slides.project_saved");
+      }
+    })
+    .catch((err) => {
+      if (err && (err.errorCode === "studio_project_too_large" || err.errorCode === "studio_project_limit_reached")) {
+        showToast(err.message);
+      }
+      if (state.activeProjectId === project.id) {
+        setSaveStatus("studio.sync_offline_fallback");
+      }
+    });
+}
+
 function flushAutosave() {
   if (state.saveTimer) {
     clearTimeout(state.saveTimer);
     state.saveTimer = null;
   }
   writeProjectsToStorage();
-  setSaveStatus("slides.project_saved");
+  const activeDeck = getActiveProject();
+  if (activeDeck && isAuthenticatedStudioUser()) {
+    persistSlideProjectToServer(activeDeck);
+  } else {
+    setSaveStatus("slides.project_saved");
+  }
 }
 
 function scheduleAutosave() {
@@ -568,6 +591,7 @@ function createNewProject() {
   setSelectedBoxKeys([]);
   clearHistoryStacks();
   writeProjectsToStorage();
+  persistSlideProjectToServer(project);
   syncDeckUI();
   toggleProjectsPopover(false);
   showToast(tr("slides.project_created"));
@@ -587,6 +611,7 @@ function duplicateProject(projectId) {
   setSelectedBoxKeys([]);
   clearHistoryStacks();
   writeProjectsToStorage();
+  persistSlideProjectToServer(copy);
   syncDeckUI();
   showToast(tr("slides.project_duplicated"));
 }
@@ -600,6 +625,9 @@ function deleteProject(projectId) {
     abortSlidesImproveAi();
   }
   state.projects.splice(idx, 1);
+  if (isAuthenticatedStudioUser()) {
+    studioApiDeleteProject("slides", projectId).catch(() => {});
+  }
 
   if (state.projects.length === 0) {
     const starter = createStarterDeck(currentLang());
@@ -615,6 +643,7 @@ function deleteProject(projectId) {
     setSelectedBoxKeys([]);
     clearHistoryStacks();
     writeProjectsToStorage();
+    persistSlideProjectToServer(fresh);
     syncDeckUI();
     showToast(tr("slides.project_deleted"));
     return;

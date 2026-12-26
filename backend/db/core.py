@@ -658,6 +658,26 @@ def _init_pg_db(conn: _PgConnectionWrapper) -> None:
         )
         conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS studio_projects (
+                id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                studio_type TEXT NOT NULL CHECK(studio_type IN ('slides', 'charts')),
+                title TEXT NOT NULL DEFAULT '',
+                data_json TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_studio_projects_user_type_updated
+            ON studio_projects(user_id, studio_type, updated_at DESC);
+            """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS admin_logs (
                 id SERIAL PRIMARY KEY,
                 admin_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -1010,6 +1030,27 @@ def init_db(db_path: Path | str | None = None) -> Path | str:
                 """
                 CREATE INDEX IF NOT EXISTS idx_messages_chat_id
                 ON messages(chat_id, id);
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS studio_projects (
+                    id TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL,
+                    studio_type TEXT NOT NULL CHECK(studio_type IN ('slides', 'charts')),
+                    title TEXT NOT NULL DEFAULT '',
+                    data_json TEXT NOT NULL,
+                    size_bytes INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_studio_projects_user_type_updated
+                ON studio_projects(user_id, studio_type, updated_at DESC);
                 """
             )
             conn.execute(

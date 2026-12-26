@@ -51,6 +51,15 @@ from backend.db.memory import (
     delete_memory_fact,
     list_memory_facts,
 )
+from backend.db.studios import (
+    MAX_STUDIO_PROJECTS_PER_USER,
+    MAX_STUDIO_PROJECT_BYTES,
+    VALID_STUDIO_TYPES,
+    delete_studio_project,
+    get_studio_project,
+    list_studio_projects,
+    upsert_studio_project,
+)
 from backend.db.quotas import (
     check_and_consume_quota,
     compute_quota_info,
@@ -164,4 +173,12 @@ __all__ = [
     "clear_memory_facts",
     "delete_memory_fact",
     "list_memory_facts",
+    # studios
+    "MAX_STUDIO_PROJECTS_PER_USER",
+    "MAX_STUDIO_PROJECT_BYTES",
+    "VALID_STUDIO_TYPES",
+    "delete_studio_project",
+    "get_studio_project",
+    "list_studio_projects",
+    "upsert_studio_project",
 ]

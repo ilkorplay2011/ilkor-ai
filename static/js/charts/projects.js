@@ -152,6 +152,25 @@ function createBlankDefaultProject(nextNum) {
   };
 }
 
+function persistChartProjectToServer(project) {
+  if (!project || !project.id || !isAuthenticatedStudioUser()) return;
+  const title = project.name || (project.settings && project.settings.title) || "";
+  studioApiSaveProject("charts", project.id, title, project)
+    .then(() => {
+      if (state.activeProjectId === project.id) {
+        setSaveStatus("charts.project_saved");
+      }
+    })
+    .catch((err) => {
+      if (err && (err.errorCode === "studio_project_too_large" || err.errorCode === "studio_project_limit_reached")) {
+        showToast(err.message);
+      }
+      if (state.activeProjectId === project.id) {
+        setSaveStatus("studio.sync_offline_fallback");
+      }
+    });
+}
+
 function flushProjectSave() {
   if (state.saveTimer) {
     clearTimeout(state.saveTimer);
@@ -167,7 +186,11 @@ function flushProjectSave() {
     updatedAt: Date.now(),
   };
   writeProjectsToStorage();
-  setSaveStatus("charts.project_saved");
+  if (isAuthenticatedStudioUser()) {
+    persistChartProjectToServer(state.projects[idx]);
+  } else {
+    setSaveStatus("charts.project_saved");
+  }
 }
 
 function scheduleProjectAutosave() {
@@ -281,6 +304,7 @@ function createNewProjectFromDefault() {
   state.activeProjectId = project.id;
   applyProjectSnapshot(project, true);
   writeProjectsToStorage();
+  persistChartProjectToServer(project);
   renderProjectsList();
   setSaveStatus("charts.project_saved");
   showToast(tr("charts.project_created"));
@@ -297,6 +321,7 @@ function duplicateProject(projectId) {
   state.projects.unshift(clone);
   state.activeProjectId = clone.id;
   writeProjectsToStorage();
+  persistChartProjectToServer(clone);
   renderProjectsList();
   applyProjectSnapshot(clone, true);
   showToast(tr("charts.project_duplicated"));
@@ -310,6 +335,9 @@ function deleteProject(projectId) {
     abortChartsAiRequest();
   }
   state.projects.splice(idx, 1);
+  if (isAuthenticatedStudioUser()) {
+    studioApiDeleteProject("charts", projectId).catch(() => {});
+  }
 
   if (state.projects.length === 0) {
     const fresh = createBlankDefaultProject(1);
@@ -317,6 +345,7 @@ function deleteProject(projectId) {
     state.activeProjectId = fresh.id;
     applyProjectSnapshot(fresh, true);
     writeProjectsToStorage();
+    persistChartProjectToServer(fresh);
     renderProjectsList();
     showToast(tr("charts.project_deleted"));
     return;

@@ -23,7 +23,7 @@ from backend.auth import auth_http_error, get_session_user_raw
 from backend.database import close_pg_pools, get_shared_chat_by_share_id, has_any_users, init_db, init_pg_pool
 from backend.pptx_builder import build_pdf_bytes, build_pptx_bytes, safe_pdf_filename, safe_pptx_filename
 from backend.rate_limit import enforce_rate_limit, get_client_ip, is_trusted_proxy
-from backend.routes import auth, chat, chats, export, extensions, files_feedback, folders, memory, system_tts
+from backend.routes import auth, chat, chats, export, extensions, files_feedback, folders, memory, studios, system_tts
 from config import SERVER_HOST, SERVER_PORT, SESSION_COOKIE_NAME, get_db_target
 
 
@@ -365,6 +365,7 @@ app.include_router(chat.router)
 app.include_router(chats.router)
 app.include_router(folders.router)
 app.include_router(export.router)
+app.include_router(studios.router)
 app.include_router(system_tts.router)
 app.include_router(extensions.router)
 

@@ -353,7 +353,13 @@ async function bootstrap() {
   await resolveUserScopeKey();
   migrateLegacyChartProjectsIfNeeded();
 
-  state.projects = readProjectsFromStorage();
+  const localProjects = readProjectsFromStorage();
+  const syncedProjects = await syncStudioProjectsWithServer(
+    "charts",
+    localProjects,
+    (p) => p.name || (p.settings && p.settings.title) || ""
+  );
+  state.projects = Array.isArray(syncedProjects) ? syncedProjects : localProjects;
   let storedActiveId = "";
   try {
     storedActiveId = localStorage.getItem(getScopedStorageKey(STORAGE_ACTIVE_PROJECT_KEY)) || "";

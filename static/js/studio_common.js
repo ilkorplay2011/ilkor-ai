@@ -184,3 +184,138 @@ function parseSseBlock(rawBlock) {
     return null;
   }
 }
+
+function isAuthenticatedStudioUser() {
+  return Boolean(
+    typeof state !== "undefined" &&
+      state &&
+      state.userScopeKey &&
+      state.userScopeKey !== "guest"
+  );
+}
+
+function studioResolveErrorMessage(errorCode, fallbackMessage = "") {
+  const cleanCode = String(errorCode || "").trim();
+  const dictMap = typeof window !== "undefined" ? window.TRANSLATIONS : null;
+  if (cleanCode && dictMap) {
+    const lang = currentLang();
+    for (const prefix of ["api.errors.", "auth.errors."]) {
+      const key = `${prefix}${cleanCode}`;
+      if (
+        (dictMap[lang] && Object.prototype.hasOwnProperty.call(dictMap[lang], key)) ||
+        (dictMap.en && Object.prototype.hasOwnProperty.call(dictMap.en, key))
+      ) {
+        return tr(key);
+      }
+    }
+  }
+  return String(fallbackMessage || "").trim();
+}
+
+async function _studioApiFetchJson(url, options = {}) {
+  const res = await fetch(url, {
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    ...options,
+  });
+  let body = null;
+  try {
+    body = await res.json();
+  } catch {
+    body = null;
+  }
+  if (!res.ok) {
+    const errorCode = body && typeof body.error_code === "string" ? body.error_code.trim() : "";
+    const rawMsg =
+      (body && (body.error || body.detail)) || `HTTP ${res.status}`;
+    const err = new Error(studioResolveErrorMessage(errorCode, String(rawMsg)));
+    err.status = res.status;
+    err.errorCode = errorCode;
+    throw err;
+  }
+  return body;
+}
+
+async function studioApiListProjects(studioType) {
+  const data = await _studioApiFetchJson(`/api/studios/${studioType}/projects`, {
+    method: "GET",
+  });
+  return Array.isArray(data && data.projects) ? data.projects : [];
+}
+
+async function studioApiGetProject(studioType, projectId) {
+  const data = await _studioApiFetchJson(
+    `/api/studios/${studioType}/projects/${encodeURIComponent(projectId)}`,
+    { method: "GET" }
+  );
+  return (data && data.project) || null;
+}
+
+async function studioApiSaveProject(studioType, projectId, title, projectObj) {
+  return _studioApiFetchJson(
+    `/api/studios/${studioType}/projects/${encodeURIComponent(projectId)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify({
+        title: String(title || "").slice(0, 200),
+        data: projectObj,
+      }),
+    }
+  );
+}
+
+async function studioApiDeleteProject(studioType, projectId) {
+  return _studioApiFetchJson(
+    `/api/studios/${studioType}/projects/${encodeURIComponent(projectId)}`,
+    { method: "DELETE" }
+  );
+}
+
+async function syncStudioProjectsWithServer(studioType, localProjects, getTitleFn) {
+  if (!isAuthenticatedStudioUser()) return null;
+  try {
+    const remoteMetaList = await studioApiListProjects(studioType);
+    const remoteProjects = [];
+    const remoteIds = new Set();
+
+    for (const meta of remoteMetaList) {
+      if (!meta || !meta.id) continue;
+      remoteIds.add(meta.id);
+      try {
+        const full = await studioApiGetProject(studioType, meta.id);
+        if (full && full.data && typeof full.data === "object") {
+          const parsedUpdated = Date.parse(full.updated_at || "");
+          remoteProjects.push({
+            ...full.data,
+            id: full.id,
+            updatedAt: Number.isFinite(parsedUpdated)
+              ? parsedUpdated
+              : Number(full.data.updatedAt) || Date.now(),
+          });
+        }
+      } catch {
+        // Пропускаем повреждённый/недоступный элемент без падения всей загрузки
+      }
+    }
+
+    // Одноразовая мягкая миграция локальных проектов, которых ещё нет на сервере
+    const locals = Array.isArray(localProjects) ? localProjects : [];
+    for (const loc of locals) {
+      if (!loc || !loc.id || remoteIds.has(loc.id)) continue;
+      try {
+        const title = typeof getTitleFn === "function" ? getTitleFn(loc) : loc.title || loc.name || "";
+        await studioApiSaveProject(studioType, loc.id, title, loc);
+        remoteIds.add(loc.id);
+        remoteProjects.push(loc);
+      } catch {
+        // Если локальный проект не прошёл лимит/офлайн — оставляем его в памяти и не ломаем загрузку
+        remoteProjects.push(loc);
+      }
+    }
+
+    remoteProjects.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+    return remoteProjects;
+  } catch {
+    return null;
+  }
+}

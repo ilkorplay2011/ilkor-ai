@@ -86,6 +86,13 @@ const STUDIO_COMMON_GLOBALS = {
   getCatalogModelEntry: "readonly",
   formatStudioQuotaLabel: "readonly",
   parseSseBlock: "readonly",
+  isAuthenticatedStudioUser: "readonly",
+  studioResolveErrorMessage: "readonly",
+  studioApiListProjects: "readonly",
+  studioApiGetProject: "readonly",
+  studioApiSaveProject: "readonly",
+  studioApiDeleteProject: "readonly",
+  syncStudioProjectsWithServer: "readonly",
 };
 
 module.exports = [
