@@ -169,6 +169,24 @@ def _read_slides_js_bundle(repo_root: Path) -> str:
     )
 
 
+_BASE_CSS_MODULE_NAMES: tuple[str, ...] = (
+    "tokens.css",
+    "layout.css",
+    "chat.css",
+    "modals.css",
+    "drawer.css",
+    "responsive.css",
+)
+
+
+def _read_base_css_bundle(repo_root: Path) -> str:
+    """Читает все базовые CSS-модули в точном порядке каскада."""
+    css_dir = repo_root / "static" / "css"
+    return "\n".join(
+        (css_dir / name).read_text(encoding="utf-8") for name in _BASE_CSS_MODULE_NAMES
+    )
+
+
 class _FakeStreamResponse:
     def __init__(self, status_code: int, lines: list[str] | None = None, body: bytes = b"") -> None:
         self.status_code = status_code
@@ -384,18 +402,33 @@ class IlkorPortalTests(unittest.TestCase):
             emoji_match = re.search(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]", index_res.text)
             self.assertIsNone(emoji_match, f"Найдены незаменённые эмодзи в index.html: {emoji_match}")
 
-            css_match = re.search(r'(/static/css/style\.css\?v=\d+)', index_res.text)
             i18n_match = re.search(r'(/static/js/i18n\.js\?v=\d+)', index_res.text)
             js_match = re.search(r'(/static/js/app\.js\?v=\d+)', index_res.text)
-            self.assertIsNotNone(css_match)
             self.assertIsNotNone(i18n_match)
             self.assertIsNotNone(js_match)
 
-            css_res = client.get(css_match.group(1))
-            self.assertEqual(css_res.status_code, 200)
-            self.assertIn("text/css", css_res.headers.get("content-type", ""))
-            self.assertIn("no-store", css_res.headers.get("cache-control", ""))
-            self.assertIn(":root {", css_res.text[:400])
+            css_chunks: list[str] = []
+            prev_pos = -1
+            for css_name in _BASE_CSS_MODULE_NAMES:
+                css_match = re.search(
+                    rf'(/static/css/{re.escape(css_name)}\?v=\d+)', index_res.text
+                )
+                self.assertIsNotNone(css_match, f"Отсутствует ссылка на {css_name} в /")
+                self.assertGreater(css_match.start(), prev_pos, f"Нарушен порядок каскада для {css_name}")
+                prev_pos = css_match.start()
+                css_res = client.get(css_match.group(1))
+                self.assertEqual(css_res.status_code, 200)
+                self.assertIn("text/css", css_res.headers.get("content-type", ""))
+                self.assertIn("no-store", css_res.headers.get("cache-control", ""))
+                self.assertIsNone(
+                    re.search(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]", css_res.text),
+                    f"Найдены незаменённые эмодзи в {css_name}",
+                )
+                if css_name == "tokens.css":
+                    self.assertIn(":root {", css_res.text[:400])
+                css_chunks.append(css_res.text)
+
+            combined_css = "\n".join(css_chunks)
             for css_token in (
                 "--bg-main:",
                 "--bg-sidebar:",
@@ -419,12 +452,10 @@ class IlkorPortalTests(unittest.TestCase):
                 '.theme-swatch-cream',
                 '.theme-swatch-nordic',
                 '.theme-swatch-amethyst',
+                '.variant-carousel',
+                '.variant-counter',
             ):
-                self.assertIn(css_token, css_res.text)
-            self.assertIsNone(
-                re.search(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]", css_res.text),
-                "Найдены незаменённые эмодзи в style.css",
-            )
+                self.assertIn(css_token, combined_css)
 
             i18n_res = client.get(i18n_match.group(1))
             self.assertEqual(i18n_res.status_code, 200)
@@ -7878,7 +7909,7 @@ console.log(JSON.stringify({
         repo_root = Path(__file__).resolve().parent.parent
         index_html = (repo_root / "static" / "index.html").read_text(encoding="utf-8")
         app_js = _read_app_js_bundle(repo_root)
-        style_css = (repo_root / "static" / "css" / "style.css").read_text(encoding="utf-8")
+        style_css = _read_base_css_bundle(repo_root)
         i18n_text = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
 
         charts_pos = index_html.find('id="charts-studio-link"')
@@ -7936,7 +7967,7 @@ console.log(JSON.stringify({
         self.assertTrue(contains_cjk("не冰水!"))
 
         repo_root = Path(__file__).resolve().parent.parent
-        style_css = (repo_root / "static" / "css" / "style.css").read_text(encoding="utf-8")
+        style_css = _read_base_css_bundle(repo_root)
         app_js = _read_app_js_bundle(repo_root)
 
         mobile_block = style_css[
@@ -8080,7 +8111,7 @@ console.log(JSON.stringify({
     def test_sidebar_footer_ollama_status_removed(self) -> None:
         repo_root = Path(__file__).resolve().parent.parent
         index_html = (repo_root / "static" / "index.html").read_text(encoding="utf-8")
-        style_css = (repo_root / "static" / "css" / "style.css").read_text(encoding="utf-8")
+        style_css = _read_base_css_bundle(repo_root)
         app_js = _read_app_js_bundle(repo_root)
 
         self.assertNotIn("sidebar-footer", index_html)
@@ -8339,7 +8370,7 @@ console.log(JSON.stringify({
         # 4. Контракты UI, CSS, JS и i18n
         repo_root = Path(__file__).resolve().parent.parent
         index_html = (repo_root / "static" / "index.html").read_text(encoding="utf-8")
-        style_css = (repo_root / "static" / "css" / "style.css").read_text(encoding="utf-8")
+        style_css = _read_base_css_bundle(repo_root)
         app_js = _read_app_js_bundle(repo_root)
         i18n_js = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
 
@@ -8781,7 +8812,7 @@ console.log(JSON.stringify({
         index_html = (repo_root / "static" / "index.html").read_text(encoding="utf-8")
         i18n_js = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
         app_js = _read_app_js_bundle(repo_root)
-        style_css = (repo_root / "static" / "css" / "style.css").read_text(encoding="utf-8")
+        style_css = _read_base_css_bundle(repo_root)
 
         self.assertIn('data-i18n="thinking_depth.label_auto"', index_html)
         self.assertNotIn('data-thinking-level="off"', index_html)
@@ -9158,7 +9189,7 @@ console.log(JSON.stringify({
         repo_root = Path(__file__).resolve().parent.parent
         page_404 = (repo_root / "static" / "404.html").read_text(encoding="utf-8")
         i18n_js = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
-        style_css = (repo_root / "static" / "css" / "style.css").read_text(encoding="utf-8")
+        style_css = _read_base_css_bundle(repo_root)
 
         for key in (
             "not_found.page_title",
@@ -9485,7 +9516,7 @@ console.log(JSON.stringify({
         charts_html = (repo_root / "static" / "charts.html").read_text(encoding="utf-8")
         slides_js = _read_slides_js_bundle(repo_root)
         charts_js = _read_charts_js_bundle(repo_root)
-        style_css = (repo_root / "static" / "css" / "style.css").read_text(encoding="utf-8")
+        style_css = _read_base_css_bundle(repo_root)
         i18n_js = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
 
         # 1. HTML-элементы управления глубиной размышлений и блока «Мысли» в обеих студиях

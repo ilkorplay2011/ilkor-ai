@@ -45,7 +45,18 @@ _configure_logging()
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 
-_CSS_LINK_RE = re.compile(r"/static/css/style\.css(?:\?v=[^\"']*)?")
+_BASE_CSS_MODULES: tuple[str, ...] = (
+    "tokens.css",
+    "layout.css",
+    "chat.css",
+    "modals.css",
+    "drawer.css",
+    "responsive.css",
+)
+_BASE_CSS_LINK_RES: dict[str, re.Pattern[str]] = {
+    name: re.compile(rf"/static/css/{re.escape(name)}(?:\?v=[^\"']*)?")
+    for name in _BASE_CSS_MODULES
+}
 _CHARTS_CSS_LINK_RE = re.compile(r"/static/css/charts\.css(?:\?v=[^\"']*)?")
 _SLIDES_CSS_LINK_RE = re.compile(r"/static/css/slides\.css(?:\?v=[^\"']*)?")
 _I18N_JS_LINK_RE = re.compile(r"/static/js/i18n\.js(?:\?v=[^\"']*)?")
@@ -174,12 +185,28 @@ def _wants_json_not_found(request: Request) -> bool:
     return "application/json" in accept and "text/html" not in accept
 
 
+def _apply_base_css_versions(html: str) -> str:
+    """Подставляет актуальные ?v=<mtime_ns> для всех базовых CSS-модулей."""
+    for css_name, pattern in _BASE_CSS_LINK_RES.items():
+        css_ver = (STATIC_DIR / "css" / css_name).stat().st_mtime_ns
+        html = pattern.sub(f"/static/css/{css_name}?v={css_ver}", html)
+    return html
+
+
+def _render_base_css_links() -> str:
+    """Возвращает HTML-теги <link> всех базовых CSS-модулей в порядке каскада с ?v=<mtime_ns>."""
+    links: list[str] = []
+    for css_name in _BASE_CSS_MODULES:
+        css_ver = (STATIC_DIR / "css" / css_name).stat().st_mtime_ns
+        links.append(f'  <link rel="stylesheet" href="/static/css/{css_name}?v={css_ver}" />')
+    return "\n".join(links)
+
+
 def _render_not_found_html_response() -> HTMLResponse:
     """Отдаёт фирменную страницу 404 с версионированными стилями и локализацией."""
     html = (STATIC_DIR / "404.html").read_text(encoding="utf-8")
-    css_ver = (STATIC_DIR / "css" / "style.css").stat().st_mtime_ns
     i18n_ver = (STATIC_DIR / "js" / "i18n.js").stat().st_mtime_ns
-    html = _CSS_LINK_RE.sub(f"/static/css/style.css?v={css_ver}", html)
+    html = _apply_base_css_versions(html)
     html = _I18N_JS_LINK_RE.sub(f"/static/js/i18n.js?v={i18n_ver}", html)
     return HTMLResponse(content=html, status_code=404, headers=_INDEX_SECURITY_HEADERS)
 
@@ -440,7 +467,7 @@ def _render_safe_shared_markdown(raw_text: str) -> str:
 
 def _render_shared_conversation_html(shared_chat: dict) -> str:
     """Собирает лёгкую публичную read-only HTML-страницу в стиле Ilkor AI."""
-    css_ver = (STATIC_DIR / "css" / "style.css").stat().st_mtime_ns
+    base_css_links = _render_base_css_links()
     i18n_ver = (STATIC_DIR / "js" / "i18n.js").stat().st_mtime_ns
     safe_title = _html.escape(str(shared_chat.get("title") or "Ilkor AI"), quote=True)
 
@@ -531,7 +558,7 @@ def _render_shared_conversation_html(shared_chat: dict) -> str:
       }}
     }})();
   </script>
-  <link rel="stylesheet" href="/static/css/style.css?v={css_ver}" />
+{base_css_links}
 </head>
 <body class="shared-page">
   <header class="shared-header">
@@ -577,11 +604,10 @@ async def serve_shared_conversation(share_id: str, request: Request) -> HTMLResp
 
 @app.get("/", include_in_schema=False)
 async def serve_index() -> HTMLResponse:
-    """Отдаёт главную страницу SPA с актуальными версиями style.css, i18n.js и JS-модулей."""
+    """Отдаёт главную страницу SPA с актуальными версиями CSS-модулей, i18n.js и JS-модулей."""
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    css_ver = (STATIC_DIR / "css" / "style.css").stat().st_mtime_ns
     i18n_ver = (STATIC_DIR / "js" / "i18n.js").stat().st_mtime_ns
-    html = _CSS_LINK_RE.sub(f"/static/css/style.css?v={css_ver}", html)
+    html = _apply_base_css_versions(html)
     html = _I18N_JS_LINK_RE.sub(f"/static/js/i18n.js?v={i18n_ver}", html)
     for script_name, pattern in _APP_MODULE_LINK_RES.items():
         script_ver = (STATIC_DIR / "js" / script_name).stat().st_mtime_ns
@@ -593,10 +619,9 @@ async def serve_index() -> HTMLResponse:
 async def serve_charts() -> HTMLResponse:
     """Отдаёт страницу Студии диаграмм и таблиц (/charts) с актуальными версиями ассетов."""
     html = (STATIC_DIR / "charts.html").read_text(encoding="utf-8")
-    css_ver = (STATIC_DIR / "css" / "style.css").stat().st_mtime_ns
     charts_css_ver = (STATIC_DIR / "css" / "charts.css").stat().st_mtime_ns
     i18n_ver = (STATIC_DIR / "js" / "i18n.js").stat().st_mtime_ns
-    html = _CSS_LINK_RE.sub(f"/static/css/style.css?v={css_ver}", html)
+    html = _apply_base_css_versions(html)
     html = _CHARTS_CSS_LINK_RE.sub(f"/static/css/charts.css?v={charts_css_ver}", html)
     html = _I18N_JS_LINK_RE.sub(f"/static/js/i18n.js?v={i18n_ver}", html)
     for script_name, pattern in _CHARTS_MODULE_LINK_RES.items():
@@ -650,10 +675,9 @@ async def _authorize_and_read_slides_export_json(request: Request) -> object:
 async def serve_slides() -> HTMLResponse:
     """Отдаёт страницу Студии презентаций (/slides) с актуальными версиями ассетов."""
     html = (STATIC_DIR / "slides.html").read_text(encoding="utf-8")
-    css_ver = (STATIC_DIR / "css" / "style.css").stat().st_mtime_ns
     slides_css_ver = (STATIC_DIR / "css" / "slides.css").stat().st_mtime_ns
     i18n_ver = (STATIC_DIR / "js" / "i18n.js").stat().st_mtime_ns
-    html = _CSS_LINK_RE.sub(f"/static/css/style.css?v={css_ver}", html)
+    html = _apply_base_css_versions(html)
     html = _SLIDES_CSS_LINK_RE.sub(f"/static/css/slides.css?v={slides_css_ver}", html)
     html = _I18N_JS_LINK_RE.sub(f"/static/js/i18n.js?v={i18n_ver}", html)
     for script_name, pattern in _SLIDES_MODULE_LINK_RES.items():

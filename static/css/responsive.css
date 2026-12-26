@@ -1,0 +1,240 @@
+@media (max-width: 640px) {
+  .topbar-action-label {
+    display: none;
+  }
+  .topbar-action-btn {
+    padding: 0 10px;
+  }
+}
+@media (max-width: 1320px) {
+  .workspace-split.canvas-open .starter-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 1024px) {
+  .workspace-split.canvas-open .main-area {
+    flex: 1 1 100%;
+  }
+
+  .canvas-drawer {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(100vw, 720px);
+    max-width: 100vw;
+    z-index: 45;
+    border-left-width: 1px;
+    opacity: 1;
+    transform: translateX(100%);
+    box-shadow: var(--shadow-md);
+    transition: transform 240ms ease;
+  }
+
+  .workspace-split.canvas-open .canvas-drawer {
+    width: min(100vw, 720px);
+    transform: translateX(0);
+    pointer-events: auto;
+  }
+}
+
+@media (max-width: 900px) {
+  .starter-grid,
+  .plans-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .mobile-only {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    transform: translateX(-100%);
+    box-shadow: var(--shadow-md);
+  }
+
+  .sidebar.open {
+    transform: translateX(0);
+  }
+
+  .topbar {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .incognito-banner {
+    padding: var(--space-2) var(--space-4);
+  }
+
+  .active-chat-title {
+    max-width: 140px;
+  }
+
+  .model-picker-trigger-name {
+    max-width: 110px;
+  }
+
+  .model-picker-popover {
+    position: fixed;
+    top: 58px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 80px);
+    overflow-y: auto;
+    transform: none;
+  }
+
+  .model-picker.open .model-picker-popover {
+    transform: none;
+  }
+
+  .message-row.role-assistant,
+  .message-row.role-assistant .message-bubble {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .message-actions-bar {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .message-row.role-user .message-bubble {
+    max-width: 92%;
+  }
+
+  .messages-container {
+    padding: var(--space-4) var(--space-3) calc(var(--space-8) + var(--space-4));
+  }
+
+  .composer-wrapper {
+    padding: var(--space-5) var(--space-3) var(--space-3);
+  }
+
+  .composer-box {
+    border-radius: 20px;
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .search-toggle-btn {
+    padding: 4px 8px;
+  }
+
+  .thinking-depth-popover {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: 76px;
+    width: auto;
+    max-width: calc(100vw - 24px);
+  }
+
+  .chat-action-btn {
+    opacity: 1;
+  }
+}
+
+@media (hover: none) {
+  .message-actions-bar,
+  .user-message-actions {
+    opacity: 0.9;
+  }
+}
+
+@media (max-width: 760px) {
+  .modal-overlay {
+    padding: var(--space-2);
+  }
+
+  .modal-header {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .modal-card .modal-tabs {
+    margin: var(--space-2) var(--space-4) 0;
+  }
+
+  .modal-tab-btn {
+    flex: 1 1 auto;
+    padding: 6px var(--space-2);
+  }
+
+  .modal-body {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .admin-summary-grid,
+  .admin-user-stats-grid,
+  .admin-fields-grid,
+  .admin-promo-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .promo-redeem-form {
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 560px) {
+  .theme-cards-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .theme-card {
+    min-height: 58px;
+  }
+
+  .interface-lang-select {
+    max-width: 100%;
+  }
+
+  .composer-toolbar {
+    flex-wrap: wrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .messages-container {
+    scroll-behavior: auto;
+  }
+
+  .message-row,
+  .modal-overlay,
+  .auth-card,
+  .modal-card,
+  .export-menu-popover,
+  .export-menu-chevron,
+  .section-chevron,
+  .section-icon-btn,
+  .shimmer-status-pill,
+  .thinking-live-dot,
+  .model-badge.badge-routing {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .not-found-card {
+    padding: 22px 18px;
+    border-radius: 16px;
+  }
+
+  .not-found-top {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .not-found-secondary-links {
+    grid-template-columns: 1fr;
+  }
+}
+
