@@ -64,8 +64,34 @@ _APP_MODULE_LINK_RES: dict[str, re.Pattern[str]] = {
     for name in _APP_MODULE_SCRIPTS
 }
 _JS_LINK_RE = _APP_MODULE_LINK_RES["app.js"]
-_CHARTS_JS_LINK_RE = re.compile(r"/static/js/charts\.js(?:\?v=[^\"']*)?")
-_SLIDES_JS_LINK_RE = re.compile(r"/static/js/slides\.js(?:\?v=[^\"']*)?")
+_CHARTS_MODULE_SCRIPTS: tuple[str, ...] = (
+    "charts/state.js",
+    "charts/data.js",
+    "charts/render.js",
+    "charts/ai.js",
+    "charts/projects.js",
+    "charts.js",
+)
+_CHARTS_MODULE_LINK_RES: dict[str, re.Pattern[str]] = {
+    name: re.compile(rf"/static/js/{re.escape(name)}(?:\?v=[^\"']*)?")
+    for name in _CHARTS_MODULE_SCRIPTS
+}
+_CHARTS_JS_LINK_RE = _CHARTS_MODULE_LINK_RES["charts.js"]
+_SLIDES_MODULE_SCRIPTS: tuple[str, ...] = (
+    "slides/state.js",
+    "slides/projects.js",
+    "slides/elements.js",
+    "slides/canvas.js",
+    "slides/inspector.js",
+    "slides/ai.js",
+    "slides/export.js",
+    "slides.js",
+)
+_SLIDES_MODULE_LINK_RES: dict[str, re.Pattern[str]] = {
+    name: re.compile(rf"/static/js/{re.escape(name)}(?:\?v=[^\"']*)?")
+    for name in _SLIDES_MODULE_SCRIPTS
+}
+_SLIDES_JS_LINK_RE = _SLIDES_MODULE_LINK_RES["slides.js"]
 _NO_CACHE_HEADERS = {
     "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
     "Pragma": "no-cache",
@@ -570,11 +596,12 @@ async def serve_charts() -> HTMLResponse:
     css_ver = (STATIC_DIR / "css" / "style.css").stat().st_mtime_ns
     charts_css_ver = (STATIC_DIR / "css" / "charts.css").stat().st_mtime_ns
     i18n_ver = (STATIC_DIR / "js" / "i18n.js").stat().st_mtime_ns
-    charts_js_ver = (STATIC_DIR / "js" / "charts.js").stat().st_mtime_ns
     html = _CSS_LINK_RE.sub(f"/static/css/style.css?v={css_ver}", html)
     html = _CHARTS_CSS_LINK_RE.sub(f"/static/css/charts.css?v={charts_css_ver}", html)
     html = _I18N_JS_LINK_RE.sub(f"/static/js/i18n.js?v={i18n_ver}", html)
-    html = _CHARTS_JS_LINK_RE.sub(f"/static/js/charts.js?v={charts_js_ver}", html)
+    for script_name, pattern in _CHARTS_MODULE_LINK_RES.items():
+        script_ver = (STATIC_DIR / "js" / script_name).stat().st_mtime_ns
+        html = pattern.sub(f"/static/js/{script_name}?v={script_ver}", html)
     return HTMLResponse(content=html, headers=_INDEX_SECURITY_HEADERS)
 
 
@@ -626,11 +653,12 @@ async def serve_slides() -> HTMLResponse:
     css_ver = (STATIC_DIR / "css" / "style.css").stat().st_mtime_ns
     slides_css_ver = (STATIC_DIR / "css" / "slides.css").stat().st_mtime_ns
     i18n_ver = (STATIC_DIR / "js" / "i18n.js").stat().st_mtime_ns
-    slides_js_ver = (STATIC_DIR / "js" / "slides.js").stat().st_mtime_ns
     html = _CSS_LINK_RE.sub(f"/static/css/style.css?v={css_ver}", html)
     html = _SLIDES_CSS_LINK_RE.sub(f"/static/css/slides.css?v={slides_css_ver}", html)
     html = _I18N_JS_LINK_RE.sub(f"/static/js/i18n.js?v={i18n_ver}", html)
-    html = _SLIDES_JS_LINK_RE.sub(f"/static/js/slides.js?v={slides_js_ver}", html)
+    for script_name, pattern in _SLIDES_MODULE_LINK_RES.items():
+        script_ver = (STATIC_DIR / "js" / script_name).stat().st_mtime_ns
+        html = pattern.sub(f"/static/js/{script_name}?v={script_ver}", html)
     return HTMLResponse(content=html, headers=_INDEX_SECURITY_HEADERS)
 
 

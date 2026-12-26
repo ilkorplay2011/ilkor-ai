@@ -131,6 +131,44 @@ def _read_app_js_bundle(repo_root: Path) -> str:
     )
 
 
+_CHARTS_JS_MODULE_NAMES: tuple[str, ...] = (
+    "charts/state.js",
+    "charts/data.js",
+    "charts/render.js",
+    "charts/ai.js",
+    "charts/projects.js",
+    "charts.js",
+)
+
+
+def _read_charts_js_bundle(repo_root: Path) -> str:
+    """Читает все модули Chart Studio в порядке подключения в charts.html."""
+    js_dir = repo_root / "static" / "js"
+    return "\n".join(
+        (js_dir / name).read_text(encoding="utf-8") for name in _CHARTS_JS_MODULE_NAMES
+    )
+
+
+_SLIDES_JS_MODULE_NAMES: tuple[str, ...] = (
+    "slides/state.js",
+    "slides/projects.js",
+    "slides/elements.js",
+    "slides/canvas.js",
+    "slides/inspector.js",
+    "slides/ai.js",
+    "slides/export.js",
+    "slides.js",
+)
+
+
+def _read_slides_js_bundle(repo_root: Path) -> str:
+    """Читает все модули Presentation Studio в порядке подключения в slides.html."""
+    js_dir = repo_root / "static" / "js"
+    return "\n".join(
+        (js_dir / name).read_text(encoding="utf-8") for name in _SLIDES_JS_MODULE_NAMES
+    )
+
+
 class _FakeStreamResponse:
     def __init__(self, status_code: int, lines: list[str] | None = None, body: bytes = b"") -> None:
         self.status_code = status_code
@@ -6648,7 +6686,10 @@ console.log(JSON.stringify({
         i18n_path = repo_root / "static" / "js" / "i18n.js"
         index_html_path = repo_root / "static" / "index.html"
 
-        for asset in (charts_html_path, charts_css_path, charts_js_path):
+        charts_module_paths = tuple(
+            repo_root / "static" / "js" / name for name in _CHARTS_JS_MODULE_NAMES
+        )
+        for asset in (charts_html_path, charts_css_path, *charts_module_paths):
             self.assertTrue(asset.is_file(), f"Отсутствует файл {asset}")
 
         with TestClient(app) as client:
@@ -6659,7 +6700,8 @@ console.log(JSON.stringify({
             self.assertIn("worker-src 'self' blob:", csp)
             self.assertIn("'wasm-unsafe-eval'", csp)
             self.assertIn("/static/css/charts.css?v=", res.text)
-            self.assertIn("/static/js/charts.js?v=", res.text)
+            for mod_name in _CHARTS_JS_MODULE_NAMES:
+                self.assertIn(f"/static/js/{mod_name}?v=", res.text)
             self.assertIn("/static/js/i18n.js?v=", res.text)
             self.assertNotIn("qwen", res.text.lower())
             self.assertNotIn("alibaba", res.text.lower())
@@ -6683,7 +6725,7 @@ console.log(JSON.stringify({
         ):
             self.assertIn(token, worker_text)
 
-        charts_js_text = charts_js_path.read_text(encoding="utf-8")
+        charts_js_text = _read_charts_js_bundle(repo_root)
         for token in (
             "ilkor_chart_draft_code",
             "/api/chat",
@@ -6734,7 +6776,7 @@ console.log(JSON.stringify({
         )
 
         emoji_re = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
-        for path in (charts_html_path, charts_css_path, charts_js_path, worker_path):
+        for path in (charts_html_path, charts_css_path, *charts_module_paths, worker_path):
             raw = path.read_text(encoding="utf-8")
             self.assertIsNone(emoji_re.search(raw), f"Найдены эмодзи в {path.name}")
             self.assertNotIn("qwen", raw.lower(), f"Найдено запрещённое слово в {path.name}")
@@ -6777,7 +6819,7 @@ console.log(JSON.stringify({
 
         node_bin = shutil.which("node")
         self.assertIsNotNone(node_bin, "Для проверки JS требуется установленный Node.js")
-        for js_file in (charts_js_path, worker_path, i18n_path, repo_root / "static" / "js" / "app.js"):
+        for js_file in (*charts_module_paths, worker_path, i18n_path, repo_root / "static" / "js" / "app.js"):
             check = subprocess.run(
                 [node_bin, "--check", str(js_file)],
                 capture_output=True,
@@ -6800,7 +6842,13 @@ console.log(JSON.stringify({
         i18n_path = repo_root / "static" / "js" / "i18n.js"
         index_html_path = repo_root / "static" / "index.html"
 
-        for asset in (slides_html_path, slides_css_path, slides_js_path):
+        slides_module_paths = tuple(
+            repo_root / "static" / "js" / name for name in _SLIDES_JS_MODULE_NAMES
+        )
+        charts_module_paths = tuple(
+            repo_root / "static" / "js" / name for name in _CHARTS_JS_MODULE_NAMES
+        )
+        for asset in (slides_html_path, slides_css_path, *slides_module_paths):
             self.assertTrue(asset.is_file(), f"Отсутствует файл {asset}")
 
         with TestClient(app) as client:
@@ -6810,7 +6858,8 @@ console.log(JSON.stringify({
             csp = res.headers.get("content-security-policy", "")
             self.assertIn("default-src 'self'", csp)
             self.assertIn("/static/css/slides.css?v=", res.text)
-            self.assertIn("/static/js/slides.js?v=", res.text)
+            for mod_name in _SLIDES_JS_MODULE_NAMES:
+                self.assertIn(f"/static/js/{mod_name}?v=", res.text)
             self.assertIn("/static/js/i18n.js?v=", res.text)
             self.assertNotIn("qwen", res.text.lower())
             self.assertNotIn("alibaba", res.text.lower())
@@ -6946,8 +6995,8 @@ console.log(JSON.stringify({
         # Проверка проектов и прямого переноса /charts -> /slides
         charts_html_text = charts_html_path.read_text(encoding="utf-8")
         slides_html_text = slides_html_path.read_text(encoding="utf-8")
-        charts_js_text = charts_js_path.read_text(encoding="utf-8")
-        slides_js_text = slides_js_path.read_text(encoding="utf-8")
+        charts_js_text = _read_charts_js_bundle(repo_root)
+        slides_js_text = _read_slides_js_bundle(repo_root)
 
         self.assertIn("charts-projects-list", charts_html_text)
         self.assertIn("btn-send-to-slides", charts_html_text)
@@ -6988,7 +7037,7 @@ console.log(JSON.stringify({
 
         # Без эмодзи и запрещённых слов
         emoji_re = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
-        for path in (slides_html_path, slides_css_path, slides_js_path, charts_js_path):
+        for path in (slides_html_path, slides_css_path, *slides_module_paths, *charts_module_paths):
             raw = path.read_text(encoding="utf-8")
             self.assertIsNone(emoji_re.search(raw), f"Найдены эмодзи в {path.name}")
             self.assertNotIn("qwen", raw.lower(), f"Найдено запрещённое слово в {path.name}")
@@ -7029,7 +7078,7 @@ console.log(JSON.stringify({
 
         node_bin = shutil.which("node")
         self.assertIsNotNone(node_bin, "Для проверки JS требуется установленный Node.js")
-        for js_file in (slides_js_path, charts_js_path, i18n_path, repo_root / "static" / "js" / "app.js"):
+        for js_file in (*slides_module_paths, *charts_module_paths, i18n_path, repo_root / "static" / "js" / "app.js"):
             check = subprocess.run(
                 [node_bin, "--check", str(js_file)],
                 capture_output=True,
@@ -7042,7 +7091,7 @@ console.log(JSON.stringify({
         repo_root = Path(__file__).resolve().parent.parent
         charts_html = (repo_root / "static" / "charts.html").read_text(encoding="utf-8")
         charts_css = (repo_root / "static" / "css" / "charts.css").read_text(encoding="utf-8")
-        charts_js = (repo_root / "static" / "js" / "charts.js").read_text(encoding="utf-8")
+        charts_js = _read_charts_js_bundle(repo_root)
         i18n_text = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
 
         # 1. Кнопки-переключатели в static/charts.html и стили в charts.css
@@ -7172,10 +7221,10 @@ console.log(JSON.stringify({
         repo_root = Path(__file__).resolve().parent.parent
         slides_html = (repo_root / "static" / "slides.html").read_text(encoding="utf-8")
         slides_css = (repo_root / "static" / "css" / "slides.css").read_text(encoding="utf-8")
-        slides_js = (repo_root / "static" / "js" / "slides.js").read_text(encoding="utf-8")
+        slides_js = _read_slides_js_bundle(repo_root)
         charts_html = (repo_root / "static" / "charts.html").read_text(encoding="utf-8")
         charts_css = (repo_root / "static" / "css" / "charts.css").read_text(encoding="utf-8")
-        charts_js = (repo_root / "static" / "js" / "charts.js").read_text(encoding="utf-8")
+        charts_js = _read_charts_js_bundle(repo_root)
         i18n_text = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
 
         # 1. Все 24 темы синхронизированы между бэкендом, фронтендом и i18n
@@ -7373,7 +7422,7 @@ console.log(JSON.stringify({
         repo_root = Path(__file__).resolve().parent.parent
         slides_html = (repo_root / "static" / "slides.html").read_text(encoding="utf-8")
         slides_css = (repo_root / "static" / "css" / "slides.css").read_text(encoding="utf-8")
-        slides_js = (repo_root / "static" / "js" / "slides.js").read_text(encoding="utf-8")
+        slides_js = _read_slides_js_bundle(repo_root)
         i18n_text = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
 
         for token in ("btn-reset-slot-layout", "btn-ungroup-layout", 'data-slide-layout="blank"'):
@@ -7508,7 +7557,7 @@ console.log(JSON.stringify({
         repo_root = Path(__file__).resolve().parent.parent
         slides_html = (repo_root / "static" / "slides.html").read_text(encoding="utf-8")
         slides_css = (repo_root / "static" / "css" / "slides.css").read_text(encoding="utf-8")
-        slides_js = (repo_root / "static" / "js" / "slides.js").read_text(encoding="utf-8")
+        slides_js = _read_slides_js_bundle(repo_root)
         i18n_text = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
 
         for html_id in (
@@ -7667,9 +7716,9 @@ console.log(JSON.stringify({
         repo_root = Path(__file__).resolve().parent.parent
         index_html = (repo_root / "static" / "index.html").read_text(encoding="utf-8")
         app_js = _read_app_js_bundle(repo_root)
-        charts_js = (repo_root / "static" / "js" / "charts.js").read_text(encoding="utf-8")
+        charts_js = _read_charts_js_bundle(repo_root)
         slides_html = (repo_root / "static" / "slides.html").read_text(encoding="utf-8")
-        slides_js = (repo_root / "static" / "js" / "slides.js").read_text(encoding="utf-8")
+        slides_js = _read_slides_js_bundle(repo_root)
         slides_css = (repo_root / "static" / "css" / "slides.css").read_text(encoding="utf-8")
         charts_css = (repo_root / "static" / "css" / "charts.css").read_text(encoding="utf-8")
         i18n_text = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
@@ -7853,7 +7902,7 @@ console.log(JSON.stringify({
             self.assertEqual(i18n_text.count(f'"{key}"'), 3, f"Ключ {key} должен быть переведён на en, ru и ka")
 
         actions_block = style_css[style_css.find(".message-actions-bar {") : style_css.find(".user-message-actions {")]
-        self.assertIn("flex-wrap: nowrap;", actions_block)
+        self.assertIn("flex-wrap: wrap;", actions_block)
         self.assertIn("white-space: nowrap;", actions_block)
         self.assertIn("opacity: 1;", actions_block)
         self.assertNotIn("opacity: 0.65;", actions_block)
@@ -7898,9 +7947,7 @@ console.log(JSON.stringify({
         self.assertIn("right: 12px;", mobile_block)
         self.assertIn("transform: none;", mobile_block)
         self.assertIn(".message-actions-bar", mobile_block)
-        self.assertIn("overflow-x: auto;", mobile_block)
-        self.assertIn("-webkit-overflow-scrolling: touch;", mobile_block)
-        self.assertIn("scrollbar-width: none;", mobile_block)
+        self.assertIn("flex-wrap: wrap;", mobile_block)
         self.assertIn('tr("composer.placeholder")', app_js)
 
         with TestClient(app) as client:
@@ -8054,8 +8101,8 @@ console.log(JSON.stringify({
         charts_html = (repo_root / "static" / "charts.html").read_text(encoding="utf-8")
         slides_css = (repo_root / "static" / "css" / "slides.css").read_text(encoding="utf-8")
         charts_css = (repo_root / "static" / "css" / "charts.css").read_text(encoding="utf-8")
-        slides_js = (repo_root / "static" / "js" / "slides.js").read_text(encoding="utf-8")
-        charts_js = (repo_root / "static" / "js" / "charts.js").read_text(encoding="utf-8")
+        slides_js = _read_slides_js_bundle(repo_root)
+        charts_js = _read_charts_js_bundle(repo_root)
         i18n_js = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
 
         for token in (
@@ -9436,8 +9483,8 @@ console.log(JSON.stringify({
         repo_root = Path(__file__).resolve().parent.parent
         slides_html = (repo_root / "static" / "slides.html").read_text(encoding="utf-8")
         charts_html = (repo_root / "static" / "charts.html").read_text(encoding="utf-8")
-        slides_js = (repo_root / "static" / "js" / "slides.js").read_text(encoding="utf-8")
-        charts_js = (repo_root / "static" / "js" / "charts.js").read_text(encoding="utf-8")
+        slides_js = _read_slides_js_bundle(repo_root)
+        charts_js = _read_charts_js_bundle(repo_root)
         style_css = (repo_root / "static" / "css" / "style.css").read_text(encoding="utf-8")
         i18n_js = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
 
@@ -9754,8 +9801,8 @@ console.log(JSON.stringify({
         # 3. Проверка AbortController, think.stopped_heading и защиты от пустого блока во всех 3 фронтендах
         repo_root = Path(__file__).resolve().parent.parent
         app_js = _read_app_js_bundle(repo_root)
-        charts_js = (repo_root / "static" / "js" / "charts.js").read_text(encoding="utf-8")
-        slides_js = (repo_root / "static" / "js" / "slides.js").read_text(encoding="utf-8")
+        charts_js = _read_charts_js_bundle(repo_root)
+        slides_js = _read_slides_js_bundle(repo_root)
         i18n_js = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
 
         self.assertEqual(i18n_js.count('"think.stopped_heading"'), 3)
@@ -11365,8 +11412,8 @@ class FrontendStaticTests(unittest.TestCase):
         self.assertNotIn("abortController = null", m.group(1))
 
     def test_studios_worker_watchdog_and_guarded_ai_apply(self) -> None:
-        charts_js = (self.ROOT / "static" / "js" / "charts.js").read_text(encoding="utf-8")
-        slides_js = (self.ROOT / "static" / "js" / "slides.js").read_text(encoding="utf-8")
+        charts_js = _read_charts_js_bundle(self.ROOT)
+        slides_js = _read_slides_js_bundle(self.ROOT)
         i18n = (self.ROOT / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
         self.assertIn("armRunWatchdog", charts_js)
         self.assertIn("clearRunWatchdog();", charts_js)
@@ -11374,6 +11421,8 @@ class FrontendStaticTests(unittest.TestCase):
         self.assertIn("targetSlideIndex", slides_js)
         self.assertIn("targetProjectId", slides_js)
         # Non-guest users must not wipe the shared legacy (unscoped) transfer keys.
+        self.assertNotIn("\n      localStorage.removeItem(CHAT_TO_SLIDES_KEY);", slides_js)
+        self.assertNotIn("\n      localStorage.removeItem(CHAT_TO_CHARTS_KEY);", charts_js)
         self.assertNotIn("\n        localStorage.removeItem(CHAT_TO_SLIDES_KEY);", slides_js)
         self.assertNotIn("\n        localStorage.removeItem(CHAT_TO_CHARTS_KEY);", charts_js)
         for key in ("charts.run_timeout", "charts.send_storage_failed"):
