@@ -1004,7 +1004,7 @@ console.log(JSON.stringify({
             self.assertEqual(record["model"], "ilkor-flash")
             self.assertEqual(record["prompt"], "Выведи 1 на Python")
             self.assertIn("print(1)", record["response"])
-            self.assertIn("Сегодня", record["system_prompt"])
+            self.assertNotIn("system_prompt", record)
 
             # Строгая проверка обезличенности
             self.assertNotIn("user_id", record)
@@ -1973,9 +1973,9 @@ console.log(JSON.stringify({
 
             self.assertEqual(err_res.status_code, 500)
             err_data = err_res.json()
-            self.assertIn("Failed to connect to Google TTS", err_data["detail"])
-            self.assertIn("Failed to connect to Google TTS", err_data["error"])
-            self.assertEqual(err_data["error_type"], "ConnectionError")
+            self.assertEqual(err_data.get("error_code"), "tts_unavailable")
+            self.assertNotIn("Failed to connect to Google TTS", err_data["detail"])
+            self.assertNotIn("error_type", err_data)
             self.assertNotIn("Проверьте подключение к интернету", err_res.text)
             self.assertIn("TTS TEXT:", captured_stdout.getvalue())
             self.assertIn("Failed to connect to Google TTS", captured_stdout.getvalue())
@@ -1993,10 +1993,23 @@ console.log(JSON.stringify({
                 return self._is_done
 
         with TestClient(app) as client:
-            idle_res = client.get("/api/health")
+            # Без авторизации /api/health не раскрывает ollama_url и внутренние счётчики
+            anon_res = client.get("/api/health")
+            self.assertEqual(anon_res.status_code, 200)
+            anon_data = anon_res.json()
+            self.assertEqual(anon_data["status"], "ok")
+            self.assertNotIn("ollama_url", anon_data)
+            self.assertNotIn("active_generations", anon_data)
+            self.assertNotIn("bg_tasks_count", anon_data)
+
+            admin = self._register(client, "health_admin")
+            admin_h = self._auth_headers(admin["token"])
+
+            idle_res = client.get("/api/health", headers=admin_h)
             self.assertEqual(idle_res.status_code, 200)
             idle_data = idle_res.json()
             self.assertEqual(idle_data["status"], "ok")
+            self.assertNotIn("ollama_url", idle_data)
             self.assertEqual(idle_data["active_generations"], 0)
             self.assertEqual(idle_data["bg_tasks_count"], 0)
             self.assertFalse(idle_data["is_busy"])
@@ -2005,7 +2018,7 @@ console.log(JSON.stringify({
             try:
                 app.state.active_generations = 2
                 app.state.bg_tasks = {_FakeTask(False), _FakeTask(True)}
-                busy_res = client.get("/api/health")
+                busy_res = client.get("/api/health", headers=admin_h)
                 self.assertEqual(busy_res.status_code, 200)
                 busy_data = busy_res.json()
                 self.assertEqual(busy_data["active_generations"], 2)

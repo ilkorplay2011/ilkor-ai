@@ -148,7 +148,14 @@ async def save_feedback(
     request: Request,
     user: dict = Depends(get_current_user),
 ) -> dict:
-    """Сохраняет обезличенную оценку ответа в dataset/feedback.jsonl."""
+    """Сохраняет обезличенную оценку ответа в dataset/feedback.jsonl (без system_prompt и дублей)."""
+    enforce_rate_limit(
+        request,
+        "feedback",
+        f"user:{user['id']}",
+        max_requests=20,
+        message="Слишком много отправок оценок. Попробуйте через минуту.",
+    )
     db_path = request.app.state.db_path
     pair = await asyncio.to_thread(
         get_message_for_feedback, payload.message_id, user["id"], db_path
@@ -156,27 +163,28 @@ async def save_feedback(
     if pair is None:
         raise HTTPException(status_code=404, detail="Сообщение для оценки не найдено.")
 
+    previous_rating = pair.get("feedback")
     await asyncio.to_thread(
         set_message_feedback, payload.message_id, user["id"], payload.rating, db_path
     )
 
-    model_meta = pair.get("model_meta") or {}
-    from config import resolve_model_id
+    if previous_rating != payload.rating:
+        model_meta = pair.get("model_meta") or {}
+        from config import resolve_model_id
 
-    model_id = resolve_model_id(model_meta.get("model"))
+        model_id = resolve_model_id(model_meta.get("model"))
 
-    # Строго обезличенная запись без user_id, username и chat_id
-    anonymized_record = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "rating": payload.rating,
-        "score": 1 if payload.rating == "up" else -1,
-        "model": model_id,
-        "system_prompt": pair.get("system_prompt") or "",
-        "prompt": pair.get("prompt") or "",
-        "response": pair.get("response") or "",
-    }
-    feedback_path = get_feedback_path()
-    await asyncio.to_thread(_append_anonymized_feedback, feedback_path, anonymized_record)
+        # Строго обезличенная запись без user_id, username, chat_id и system_prompt
+        anonymized_record = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "rating": payload.rating,
+            "score": 1 if payload.rating == "up" else -1,
+            "model": model_id,
+            "prompt": pair.get("prompt") or "",
+            "response": pair.get("response") or "",
+        }
+        feedback_path = get_feedback_path()
+        await asyncio.to_thread(_append_anonymized_feedback, feedback_path, anonymized_record)
 
     return {
         "saved": True,

@@ -22,9 +22,9 @@ import config
 from backend.auth import auth_http_error, get_session_user_raw
 from backend.database import close_pg_pools, get_shared_chat_by_share_id, has_any_users, init_db, init_pg_pool
 from backend.pptx_builder import build_pdf_bytes, build_pptx_bytes, safe_pdf_filename, safe_pptx_filename
-from backend.rate_limit import is_trusted_proxy
+from backend.rate_limit import enforce_rate_limit, get_client_ip, is_trusted_proxy
 from backend.routes import auth, chat, chats, export, extensions, files_feedback, folders, memory, system_tts
-from config import SERVER_HOST, SERVER_PORT, SESSION_COOKIE_NAME, get_db_path, get_db_target
+from config import SERVER_HOST, SERVER_PORT, SESSION_COOKIE_NAME, get_db_target
 
 
 def _configure_logging() -> None:
@@ -75,7 +75,6 @@ _APP_MODULE_LINK_RES: dict[str, re.Pattern[str]] = {
     name: re.compile(rf"/static/js/{re.escape(name)}(?:\?v=[^\"']*)?")
     for name in _APP_MODULE_SCRIPTS
 }
-_JS_LINK_RE = _APP_MODULE_LINK_RES["app.js"]
 _CHARTS_MODULE_SCRIPTS: tuple[str, ...] = (
     "charts/state.js",
     "charts/data.js",
@@ -88,7 +87,6 @@ _CHARTS_MODULE_LINK_RES: dict[str, re.Pattern[str]] = {
     name: re.compile(rf"/static/js/{re.escape(name)}(?:\?v=[^\"']*)?")
     for name in _CHARTS_MODULE_SCRIPTS
 }
-_CHARTS_JS_LINK_RE = _CHARTS_MODULE_LINK_RES["charts.js"]
 _SLIDES_MODULE_SCRIPTS: tuple[str, ...] = (
     "slides/state.js",
     "slides/projects.js",
@@ -103,7 +101,6 @@ _SLIDES_MODULE_LINK_RES: dict[str, re.Pattern[str]] = {
     name: re.compile(rf"/static/js/{re.escape(name)}(?:\?v=[^\"']*)?")
     for name in _SLIDES_MODULE_SCRIPTS
 }
-_SLIDES_JS_LINK_RE = _SLIDES_MODULE_LINK_RES["slides.js"]
 _NO_CACHE_HEADERS = {
     "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
     "Pragma": "no-cache",
@@ -158,7 +155,10 @@ async def lifespan(app: FastAPI):
     app.state.memory_extract_semaphore = asyncio.Semaphore(
         max(1, int(config.MAX_CONCURRENT_MEMORY_EXTRACT))
     )
-    app.state.http_client = httpx.AsyncClient()
+    app.state.http_client = httpx.AsyncClient(
+        timeout=httpx.Timeout(30.0, connect=10.0),
+        limits=httpx.Limits(max_connections=100, max_keepalive_connections=20),
+    )
     try:
         yield
     finally:
@@ -656,6 +656,15 @@ async def _authorize_and_read_slides_export_json(request: Request) -> object:
         raise auth_http_error(403, "account_blocked", "Ваш аккаунт заблокирован администратором.")
     if user is None and await asyncio.to_thread(has_any_users, db_path):
         raise auth_http_error(401, "session_required", "Требуется вход в аккаунт.")
+
+    rate_key = f"user:{user['id']}" if user is not None else f"ip:{get_client_ip(request)}"
+    enforce_rate_limit(
+        request,
+        "slides_export",
+        rate_key,
+        max_requests=15,
+        message="Слишком много запросов на экспорт презентации. Попробуйте через минуту.",
+    )
 
     raw_cl = (request.headers.get("content-length") or "").strip()
     if raw_cl.isdigit() and int(raw_cl) > MAX_SLIDES_EXPORT_PAYLOAD_BYTES:

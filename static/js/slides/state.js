@@ -311,8 +311,6 @@ const SLIDE_THEMES = {
   }),
 };
 
-const PPTX_THEME_DEFS = SLIDE_THEMES;
-
 function getEffectiveSlideThemeKey(slide, deck) {
   const sKey = slide && slide.theme ? String(slide.theme).trim() : "";
   if (sKey && SLIDE_THEMES[sKey]) return sKey;

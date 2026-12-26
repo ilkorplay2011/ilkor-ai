@@ -264,7 +264,10 @@ async def synthesize_tts_audio(
     if cached_gtts:
         return cached_gtts, gtts_engine, True
 
-    audio_bytes = await asyncio.to_thread(synthesize_gtts_audio_sync, clean_text, gtts_lang)
+    audio_bytes = await asyncio.wait_for(
+        asyncio.to_thread(synthesize_gtts_audio_sync, clean_text, gtts_lang),
+        timeout=20.0,
+    )
     await _cache_set(gtts_cache_key, audio_bytes)
     return audio_bytes, gtts_engine, False
 
@@ -303,12 +306,13 @@ async def text_to_speech(
         print(f"[TTS ERROR] {type(exc).__name__}: {err_text}", flush=True)
         traceback.print_exc()
         logger.exception("Ошибка синтеза TTS: %s", err_text)
+        safe_msg = "Не удалось синтезировать речь. Попробуйте позже."
         return JSONResponse(
             status_code=500,
             content={
-                "detail": err_text,
-                "error": err_text,
-                "error_type": type(exc).__name__,
+                "error_code": "tts_unavailable",
+                "detail": safe_msg,
+                "error": safe_msg,
             },
         )
 

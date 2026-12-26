@@ -521,20 +521,6 @@ function syncElementFormatBar() {
   }
 }
 
-function selectElement(elId) {
-  const nextId = elId ? String(elId) : "";
-  setSelectedBoxKeys(nextId ? [`el:${nextId}`] : []);
-  renderSlidePreview();
-  syncElementFormatBar();
-}
-
-function selectSlot(slotId) {
-  const nextSlot = slotId ? String(slotId) : "";
-  setSelectedBoxKeys(nextSlot ? [`slot:${nextSlot}`] : []);
-  renderSlidePreview();
-  syncElementFormatBar();
-}
-
 function nextElementZ(slide) {
   const els = Array.isArray(slide.elements) ? slide.elements : [];
   return els.reduce((m, e) => Math.max(m, Number(e.z) || 0), 0) + 1;
@@ -811,10 +797,6 @@ function deleteSelectedElement() {
   refreshActiveThumbPreview();
   if (touchedSlot) syncLayoutActionsUI();
   syncElementFormatBar();
-}
-
-function duplicateSelectedElement() {
-  duplicateSelectedBox();
 }
 
 function stepElementZ(direction) {

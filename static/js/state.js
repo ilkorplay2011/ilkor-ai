@@ -906,10 +906,6 @@ function getThinkingStateForCurrentMode() {
   };
 }
 
-function isThinkingAvailableInCurrentMode() {
-  return getThinkingStateForCurrentMode().supported;
-}
-
 function enforceAllowedModeForCurrentUser() {
   state.manualModel = normalizeModelId(state.manualModel);
   let changed = false;

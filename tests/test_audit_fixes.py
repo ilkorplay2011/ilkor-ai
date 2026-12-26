@@ -703,6 +703,125 @@ class AuditPass1Tests(unittest.TestCase):
         nums = [int(item["content"].split("#")[1]) for item in history]
         self.assertEqual(nums, sorted(nums))
 
+    def test_health_hides_ollama_url_and_internal_counters_for_anonymous(self) -> None:
+        with TestClient(app) as client:
+            app.state.db_path = self.db_path
+            app.state.active_generations = 3
+            try:
+                res = client.get("/api/health")
+                self.assertEqual(res.status_code, 200)
+                data = res.json()
+                self.assertEqual(data["status"], "ok")
+                self.assertNotIn("ollama_url", data)
+                self.assertNotIn("active_generations", data)
+                self.assertNotIn("bg_tasks_count", data)
+                self.assertNotIn("is_busy", data)
+            finally:
+                app.state.active_generations = 0
+
+    def test_feedback_excludes_system_prompt_deduplicates_and_rate_limits(self) -> None:
+        import json as _json
+        from backend.routes import files_feedback as fb_route
+
+        fb_file = Path(self._tmpdir.name) / "feedback_audit.jsonl"
+        user = create_user("fb_user", hash_password("StrongPass123"), self.db_path)
+        chat = create_chat(user["id"], "FB Chat", self.db_path)
+        add_message(chat["id"], "user", "Вопрос", db_path=self.db_path)
+        asst_msg = add_message(
+            chat["id"],
+            "assistant",
+            "Ответ",
+            model_meta={"model": FLASH_MODEL_ID},
+            system_prompt="SECRET_INTERNAL_SYSTEM_PROMPT",
+            db_path=self.db_path,
+        )
+
+        with TestClient(app) as client:
+            app.state.db_path = self.db_path
+            login = client.post(
+                "/api/auth/login",
+                json={"username": "fb_user", "password": "StrongPass123"},
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(login.status_code, 200)
+
+            with patch.object(fb_route, "get_feedback_path", return_value=fb_file):
+                # 1. Первый вызов записывает строку БЕЗ system_prompt
+                r1 = client.post(
+                    "/api/feedback",
+                    json={"message_id": asst_msg["id"], "rating": "up"},
+                    headers={"Origin": "http://testserver"},
+                )
+                self.assertEqual(r1.status_code, 200)
+                lines = fb_file.read_text(encoding="utf-8").strip().splitlines()
+                self.assertEqual(len(lines), 1)
+                rec = _json.loads(lines[0])
+                self.assertNotIn("system_prompt", rec)
+                self.assertNotIn("SECRET_INTERNAL_SYSTEM_PROMPT", lines[0])
+
+                # 2. Повторная отправка той же оценки не плодит дубль в feedback.jsonl
+                r2 = client.post(
+                    "/api/feedback",
+                    json={"message_id": asst_msg["id"], "rating": "up"},
+                    headers={"Origin": "http://testserver"},
+                )
+                self.assertEqual(r2.status_code, 200)
+                self.assertEqual(len(fb_file.read_text(encoding="utf-8").strip().splitlines()), 1)
+
+                # 3. Rate limit (20/мин) срабатывает на 21-й запрос
+                got_429 = False
+                for _ in range(25):
+                    r_lim = client.post(
+                        "/api/feedback",
+                        json={"message_id": asst_msg["id"], "rating": "up"},
+                        headers={"Origin": "http://testserver"},
+                    )
+                    if r_lim.status_code == 429:
+                        got_429 = True
+                        self.assertEqual(r_lim.json().get("error_code"), "rate_limited")
+                        break
+                self.assertTrue(got_429)
+
+    def test_tts_500_hides_raw_exception_and_promo_returns_error_code(self) -> None:
+        from backend.routes import system_tts as tts_route
+
+        create_user("tts_audit_u", hash_password("StrongPass123"), self.db_path)
+        with TestClient(app) as client:
+            app.state.db_path = self.db_path
+            login = client.post(
+                "/api/auth/login",
+                json={"username": "tts_audit_u", "password": "StrongPass123"},
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(login.status_code, 200)
+
+            with patch.object(
+                tts_route,
+                "synthesize_tts_audio",
+                side_effect=RuntimeError("INTERNAL_SECRET_TRACEBACK_DETAIL"),
+            ):
+                r_tts = client.post(
+                    "/api/tts",
+                    json={"text": "Привет мир"},
+                    headers={"Origin": "http://testserver"},
+                )
+                self.assertEqual(r_tts.status_code, 500)
+                body = r_tts.json()
+                self.assertEqual(body.get("error_code"), "tts_unavailable")
+                self.assertNotIn("INTERNAL_SECRET_TRACEBACK_DETAIL", r_tts.text)
+                self.assertNotIn("error_type", body)
+
+            # Ошибка промокода теперь возвращает и error_code, и detail
+            r_promo = client.post(
+                "/api/subscription/promo",
+                json={"code": "NO-SUCH-CODE"},
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_promo.status_code, 400)
+            p_body = r_promo.json()
+            self.assertEqual(p_body.get("error_code"), "promo_not_found")
+            self.assertTrue(p_body.get("detail"))
+
 
 if __name__ == "__main__":
     unittest.main()

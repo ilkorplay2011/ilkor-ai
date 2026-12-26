@@ -12,11 +12,12 @@ from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from backend.auth import get_current_user
+from backend.rate_limit import enforce_rate_limit
 from config import DOCX_MIME_TYPE
 
 router = APIRouter(prefix="/api", tags=["export"])
@@ -349,9 +350,17 @@ def build_docx_bytes(
 @router.post("/export/docx")
 async def export_conversation_docx(
     payload: DocxExportRequest,
-    _user: dict = Depends(get_current_user),
+    request: Request,
+    user: dict = Depends(get_current_user),
 ) -> StreamingResponse:
     """Экспортирует переданный диалог в Microsoft Word (.docx)."""
+    enforce_rate_limit(
+        request,
+        "export_docx",
+        f"user:{user['id']}",
+        max_requests=15,
+        message="Слишком много запросов на экспорт документа. Попробуйте через минуту.",
+    )
     raw_messages = payload.messages or []
     if len(raw_messages) > MAX_EXPORT_MESSAGES:
         raise HTTPException(

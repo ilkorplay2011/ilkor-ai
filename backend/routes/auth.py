@@ -511,15 +511,16 @@ async def redeem_subscription_promo(
     )
     raw_code = (payload.code or "").strip()
     if len(raw_code) > 64:
-        raise HTTPException(status_code=400, detail=_ADMIN_ERROR_MESSAGES["invalid_promo_code"])
+        raise auth_http_error(400, "invalid_promo_code", _ADMIN_ERROR_MESSAGES["invalid_promo_code"])
     db_path = request.app.state.db_path
     try:
         res = await asyncio.to_thread(redeem_promo_code, user["id"], raw_code, db_path)
     except ValueError as exc:
         code_err = str(exc)
-        raise HTTPException(
-            status_code=400,
-            detail=_ADMIN_ERROR_MESSAGES.get(code_err, "Не удалось активировать промокод."),
+        raise auth_http_error(
+            400,
+            code_err,
+            _ADMIN_ERROR_MESSAGES.get(code_err, "Не удалось активировать промокод."),
         ) from exc
 
     buckets = getattr(request.app.state, "rate_limit_buckets", None)

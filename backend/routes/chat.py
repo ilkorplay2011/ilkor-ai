@@ -401,19 +401,23 @@ def resolve_effective_thinking(
 
 
 @router.get("/health")
-async def health_check(request: Request) -> dict:
-    """Проверка работоспособности веб-портала и статуса фоновых задач/генерации."""
-    bg_tasks = getattr(request.app.state, "bg_tasks", set())
-    active_bg_count = sum(1 for task in bg_tasks if not task.done())
-    active_generations = max(0, int(getattr(request.app.state, "active_generations", 0)))
-    return {
+async def health_check(
+    request: Request,
+    user: dict | None = Depends(get_optional_user),
+) -> dict:
+    """Проверка работоспособности веб-портала (внутренние счётчики видны только администратору)."""
+    payload: dict[str, object] = {
         "status": "ok",
-        "ollama_url": OLLAMA_BASE_URL,
         "server_datetime": format_current_datetime_ru(),
-        "active_generations": active_generations,
-        "bg_tasks_count": active_bg_count,
-        "is_busy": (active_generations + active_bg_count) > 0,
     }
+    if user is not None and user.get("role") == "admin":
+        bg_tasks = getattr(request.app.state, "bg_tasks", set())
+        active_bg_count = sum(1 for task in bg_tasks if not task.done())
+        active_generations = max(0, int(getattr(request.app.state, "active_generations", 0)))
+        payload["active_generations"] = active_generations
+        payload["bg_tasks_count"] = active_bg_count
+        payload["is_busy"] = (active_generations + active_bg_count) > 0
+    return payload
 
 
 @router.get("/models")
@@ -514,7 +518,10 @@ async def chat_stream(
     if (prepared_attachments or has_raw_images) and not user_can_upload_files(user):
         raise HTTPException(
             status_code=403,
-            detail="Загрузка файлов и изображений отключена администратором для вашего аккаунта.",
+            detail={
+                "error_code": "file_upload_disabled",
+                "error": "Загрузка файлов и изображений отключена администратором для вашего аккаунта.",
+            },
         )
 
     try:
@@ -671,10 +678,13 @@ async def chat_stream(
             ):
                 raise HTTPException(
                     status_code=403,
-                    detail=(
-                        "Доступ к режиму Ilkor AI 1.0 Pro ограничен. "
-                        "Активируйте тариф Pro в Настройках или выберите Ilkor AI 1.5 Flash."
-                    ),
+                    detail={
+                        "error_code": "pro_access_required",
+                        "error": (
+                            "Доступ к режиму Ilkor AI 1.0 Pro ограничен. "
+                            "Активируйте тариф Pro в Настройках или выберите Ilkor AI 1.5 Flash."
+                        ),
+                    },
                 )
         routed_category = None
     else:
@@ -735,7 +745,10 @@ async def chat_stream(
                 f"Дневной лимит для {model_display} ({limit_val} в день) исчерпан. "
                 "Активируйте тариф Pro в Настройках или дождитесь обновления лимита завтра."
             )
-        raise HTTPException(status_code=429, detail=detail_msg)
+        raise HTTPException(
+            status_code=429,
+            detail={"error_code": "quota_exceeded", "error": detail_msg},
+        )
 
     # 3. Запись сообщения пользователя и загрузка изолированной истории чата
     saved_user_msg_id: int | None = None
