@@ -350,6 +350,18 @@ function bindEvents() {
   if (el.promoRedeemForm) {
     el.promoRedeemForm.addEventListener("submit", redeemPromoCode);
   }
+  if (el.securityPasswordForm) {
+    el.securityPasswordForm.addEventListener("submit", submitSecurityPasswordChange);
+  }
+  if (el.securityNewPw) {
+    el.securityNewPw.addEventListener("input", updateSecurityPasswordStrengthUI);
+  }
+  if (el.securityRefreshBtn) {
+    el.securityRefreshBtn.addEventListener("click", loadSecurityTab);
+  }
+  if (el.securityRevokeAllBtn) {
+    el.securityRevokeAllBtn.addEventListener("click", revokeAllOtherSessionsUI);
+  }
   el.adminRefreshBtn.addEventListener("click", loadAdminDashboard);
   if (el.adminLimitsForm) {
     el.adminLimitsForm.addEventListener("submit", saveGlobalLimits);

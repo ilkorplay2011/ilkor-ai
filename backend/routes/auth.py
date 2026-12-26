@@ -39,13 +39,19 @@ from backend.database import (
     get_user_with_stats,
     has_any_users,
     list_promo_codes,
+    list_security_events,
+    list_user_sessions,
     list_users_with_stats,
     log_admin_action,
     parse_user_agent_device,
+    record_security_event,
     redeem_promo_code,
     reset_user_daily_quota,
+    revoke_other_user_sessions,
+    revoke_user_session,
     touch_user_activity,
     update_global_limits,
+    update_user_password_hash,
     update_user_role,
 )
 from backend.ollama_client import check_ollama_status
@@ -339,7 +345,9 @@ async def register_user(
 
     db_path = request.app.state.db_path
     pw_hash = await asyncio.to_thread(hash_password, password)
-    parsed_device = parse_user_agent_device(request.headers.get("User-Agent"))
+    raw_ua = request.headers.get("User-Agent")
+    parsed_device = parse_user_agent_device(raw_ua)
+    client_ip = get_client_ip(request)
 
     try:
         user = await asyncio.to_thread(
@@ -349,7 +357,15 @@ async def register_user(
             db_path,
             last_device=parsed_device,
         )
-        session = await asyncio.to_thread(create_session, user["id"], db_path)
+        session = await asyncio.to_thread(
+            lambda: create_session(
+                user["id"],
+                db_path,
+                user_agent=raw_ua,
+                device_label=parsed_device,
+                ip_address=client_ip,
+            )
+        )
     except ValueError as exc:
         if str(exc) == "username_taken":
             raise auth_http_error(
@@ -417,10 +433,25 @@ async def login_user(
         await asyncio.to_thread(verify_password, password, _DUMMY_PASSWORD_HASH)
         raise auth_http_error(401, "invalid_credentials", "Неверный логин или пароль.")
 
+    raw_ua = request.headers.get("User-Agent")
+    parsed_device = parse_user_agent_device(raw_ua)
+
     valid = await asyncio.to_thread(
         verify_password, password, user_with_hash["password_hash"]
     )
     if not valid:
+        try:
+            await asyncio.to_thread(
+                lambda: record_security_event(
+                    user_with_hash["id"],
+                    "login_failed",
+                    device_label=parsed_device,
+                    ip_address=client_ip,
+                    db_path=db_path,
+                )
+            )
+        except Exception:
+            pass
         raise auth_http_error(401, "invalid_credentials", "Неверный логин или пароль.")
 
     buckets = getattr(request.app.state, "rate_limit_buckets", None)
@@ -433,7 +464,6 @@ async def login_user(
             "Ваш аккаунт заблокирован администратором.",
         )
 
-    parsed_device = parse_user_agent_device(request.headers.get("User-Agent"))
     await asyncio.to_thread(
         touch_user_activity,
         user_with_hash["id"],
@@ -442,7 +472,27 @@ async def login_user(
     )
     if parsed_device:
         user_with_hash["last_device"] = parsed_device
-    session = await asyncio.to_thread(create_session, user_with_hash["id"], db_path)
+    session = await asyncio.to_thread(
+        lambda: create_session(
+            user_with_hash["id"],
+            db_path,
+            user_agent=raw_ua,
+            device_label=parsed_device,
+            ip_address=client_ip,
+        )
+    )
+    try:
+        await asyncio.to_thread(
+            lambda: record_security_event(
+                user_with_hash["id"],
+                "login_success",
+                device_label=parsed_device,
+                ip_address=client_ip,
+                db_path=db_path,
+            )
+        )
+    except Exception:
+        pass
     global_limits = await asyncio.to_thread(get_global_limits, db_path)
     _set_session_cookie(response, session["token"], secure=_is_https_request(request))
     return {
@@ -468,6 +518,229 @@ async def current_profile(
     """Возвращает профиль, роль, тариф и квоту текущего пользователя."""
     global_limits = await asyncio.to_thread(get_global_limits, request.app.state.db_path)
     return {"user": serialize_user(user, global_limits=global_limits)}
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: str
+    logout_others: bool = True
+
+
+class RevokeAllSessionsRequest(BaseModel):
+    keep_current: bool = True
+
+
+@router.post("/auth/password")
+async def change_password(
+    payload: PasswordChangeRequest,
+    request: Request,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    """Смена пароля текущего пользователя с проверкой старого пароля и отзывом других сессий."""
+    enforce_rate_limit(
+        request,
+        "password_change",
+        f"user:{user['id']}",
+        max_requests=5,
+        window_seconds=AUTH_RATE_LIMIT_WINDOW_SECONDS,
+        message="Слишком много попыток смены пароля. Попробуйте через минуту.",
+    )
+    current_pw = payload.current_password or ""
+    new_pw = payload.new_password or ""
+    if not current_pw or not new_pw:
+        raise auth_http_error(400, "missing_fields", "Заполните текущий и новый пароль.")
+    if len(new_pw) < MIN_PASSWORD_LENGTH:
+        raise auth_http_error(
+            400,
+            "password_too_short",
+            f"Пароль должен содержать не менее {MIN_PASSWORD_LENGTH} символов.",
+        )
+    if len(new_pw) > MAX_PASSWORD_LENGTH or len(current_pw) > MAX_PASSWORD_LENGTH:
+        raise auth_http_error(400, "password_too_long", "Пароль слишком длинный.")
+
+    db_path = request.app.state.db_path
+    user_with_hash = await asyncio.to_thread(get_user_by_username, user["username"], db_path)
+    if not user_with_hash:
+        raise auth_http_error(404, "user_not_found", "Пользователь не найден.")
+
+    valid = await asyncio.to_thread(
+        verify_password, current_pw, user_with_hash["password_hash"]
+    )
+    if not valid:
+        raise auth_http_error(
+            400,
+            "invalid_current_password",
+            "Текущий пароль указан неверно.",
+        )
+
+    if new_pw == current_pw:
+        raise auth_http_error(
+            400,
+            "password_same_as_old",
+            "Новый пароль должен отличаться от текущего.",
+        )
+
+    new_hash = await asyncio.to_thread(hash_password, new_pw)
+    await asyncio.to_thread(update_user_password_hash, user["id"], new_hash, db_path)
+
+    revoked_others = 0
+    if payload.logout_others:
+        current_token = extract_session_token(request)
+        revoked_others = await asyncio.to_thread(
+            lambda: revoke_other_user_sessions(
+                user["id"],
+                current_token,
+                keep_current=True,
+                db_path=db_path,
+            )
+        )
+
+    raw_ua = request.headers.get("User-Agent")
+    parsed_device = parse_user_agent_device(raw_ua)
+    client_ip = get_client_ip(request)
+    try:
+        await asyncio.to_thread(
+            lambda: record_security_event(
+                user["id"],
+                "password_changed",
+                device_label=parsed_device,
+                ip_address=client_ip,
+                db_path=db_path,
+            )
+        )
+    except Exception:
+        pass
+
+    return {
+        "changed": True,
+        "revoked_other_sessions": revoked_others,
+    }
+
+
+@router.get("/auth/sessions")
+async def get_active_sessions(
+    request: Request,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    """Возвращает активные сессии текущего пользователя без выдачи токенов/хэшей."""
+    current_token = extract_session_token(request)
+    sessions = await asyncio.to_thread(
+        list_user_sessions,
+        user["id"],
+        current_token,
+        request.app.state.db_path,
+    )
+    return {"sessions": sessions}
+
+
+@router.post("/auth/sessions/revoke-all")
+async def revoke_all_sessions(
+    request: Request,
+    payload: RevokeAllSessionsRequest | None = None,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    """Отзывает все сессии пользователя (по умолчанию кроме текущей)."""
+    enforce_rate_limit(
+        request,
+        "session_revoke",
+        f"user:{user['id']}",
+        max_requests=15,
+        window_seconds=AUTH_RATE_LIMIT_WINDOW_SECONDS,
+        message="Слишком много запросов на отзыв сессий. Попробуйте через минуту.",
+    )
+    keep_current = True if payload is None else bool(payload.keep_current)
+    current_token = extract_session_token(request)
+    db_path = request.app.state.db_path
+    revoked_count = await asyncio.to_thread(
+        lambda: revoke_other_user_sessions(
+            user["id"],
+            current_token,
+            keep_current=keep_current,
+            db_path=db_path,
+        )
+    )
+    raw_ua = request.headers.get("User-Agent")
+    parsed_device = parse_user_agent_device(raw_ua)
+    client_ip = get_client_ip(request)
+    try:
+        await asyncio.to_thread(
+            lambda: record_security_event(
+                user["id"],
+                "sessions_revoked_all",
+                device_label=parsed_device,
+                ip_address=client_ip,
+                db_path=db_path,
+            )
+        )
+    except Exception:
+        pass
+    return {"revoked_count": revoked_count, "keep_current": keep_current}
+
+
+@router.delete("/auth/sessions/{session_id}")
+async def revoke_single_session(
+    session_id: str,
+    request: Request,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    """Отзывает одну указанную сессию текущего пользователя (кроме текущей)."""
+    enforce_rate_limit(
+        request,
+        "session_revoke",
+        f"user:{user['id']}",
+        max_requests=30,
+        window_seconds=AUTH_RATE_LIMIT_WINDOW_SECONDS,
+        message="Слишком много запросов на отзыв сессий. Попробуйте через минуту.",
+    )
+    current_token = extract_session_token(request)
+    db_path = request.app.state.db_path
+    outcome = await asyncio.to_thread(
+        revoke_user_session,
+        user["id"],
+        session_id,
+        current_token,
+        db_path,
+    )
+    if outcome == "not_found":
+        raise auth_http_error(404, "session_not_found", "Сессия не найдена.")
+    if outcome == "cannot_revoke_current":
+        raise auth_http_error(
+            400,
+            "cannot_revoke_current_session",
+            "Нельзя отозвать текущую сессию. Используйте кнопку «Выйти».",
+        )
+
+    raw_ua = request.headers.get("User-Agent")
+    parsed_device = parse_user_agent_device(raw_ua)
+    client_ip = get_client_ip(request)
+    try:
+        await asyncio.to_thread(
+            lambda: record_security_event(
+                user["id"],
+                "session_revoked",
+                device_label=parsed_device,
+                ip_address=client_ip,
+                db_path=db_path,
+            )
+        )
+    except Exception:
+        pass
+    return {"revoked": True, "id": session_id}
+
+
+@router.get("/auth/security-events")
+async def get_security_events(
+    request: Request,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    """Возвращает последние 20 событий безопасности текущего пользователя."""
+    events = await asyncio.to_thread(
+        list_security_events,
+        user["id"],
+        20,
+        request.app.state.db_path,
+    )
+    return {"events": events}
 
 
 @router.post("/subscription/plan")

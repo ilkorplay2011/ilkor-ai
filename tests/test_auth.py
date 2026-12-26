@@ -876,6 +876,169 @@ class AuthTests(IlkorPortalTestCase):
         ):
             self.assertEqual(i18n_src.count(f'"{key}":'), 3, key)
 
+    def test_security_tab_password_sessions_idor_revoke_all_and_events(self) -> None:
+        from backend.database import hash_session_token
+
+        with TestClient(app) as client:
+            alice = self._register(client, "sec_alice", "OldPass1234")
+            bob = self._register(client, "sec_bob", "BobPass1234")
+            alice_tok1 = alice["token"]
+            bob_headers = self._auth_headers(bob["token"])
+
+            # Неудачная попытка входа записывает login_failed
+            r_fail = client.post(
+                "/api/auth/login",
+                json={"username": "sec_alice", "password": "WrongPassword99"},
+                headers={"Origin": "http://testserver", "User-Agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/126.0"},
+            )
+            self.assertEqual(r_fail.status_code, 401)
+
+            # Второй и третий вход Алисы (разные устройства) -> 3 активные сессии
+            r_l2 = client.post(
+                "/api/auth/login",
+                json={"username": "sec_alice", "password": "OldPass1234"},
+                headers={"Origin": "http://testserver", "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Safari/604.1"},
+            )
+            self.assertEqual(r_l2.status_code, 200)
+            alice_tok2 = r_l2.cookies.get(SESSION_COOKIE_NAME) or ""
+
+            r_l3 = client.post(
+                "/api/auth/login",
+                json={"username": "sec_alice", "password": "OldPass1234"},
+                headers={"Origin": "http://testserver", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/128.0"},
+            )
+            self.assertEqual(r_l3.status_code, 200)
+            alice_tok3 = r_l3.cookies.get(SESSION_COOKIE_NAME) or ""
+
+            h1 = self._auth_headers(alice_tok1)
+            h2 = self._auth_headers(alice_tok2)
+            h3 = self._auth_headers(alice_tok3)
+
+            # 1. GET /api/auth/sessions не утекает сырой токен или SHA-256 хэш и помечает is_current
+            sess_res = client.get("/api/auth/sessions", headers=h3)
+            self.assertEqual(sess_res.status_code, 200)
+            sessions = sess_res.json()["sessions"]
+            self.assertEqual(len(sessions), 3)
+            raw_body = sess_res.text
+            for tok in (alice_tok1, alice_tok2, alice_tok3):
+                self.assertNotIn(tok, raw_body)
+                self.assertNotIn(hash_session_token(tok), raw_body)
+            self.assertEqual(sum(1 for s in sessions if s["is_current"]), 1)
+            self.assertTrue(sessions[0]["is_current"])
+            current_sid = sessions[0]["id"]
+            other_sid = sessions[1]["id"]
+
+            # 2. Нельзя отозвать текущую сессию через DELETE (400)
+            r_del_cur = client.delete(f"/api/auth/sessions/{current_sid}", headers=h3)
+            self.assertEqual(r_del_cur.status_code, 400)
+            self.assertEqual(r_del_cur.json().get("error_code"), "cannot_revoke_current_session")
+
+            # 3. IDOR: Bob не может отозвать сессию Alice (404)
+            r_idor = client.delete(f"/api/auth/sessions/{other_sid}", headers=bob_headers)
+            self.assertEqual(r_idor.status_code, 404)
+            self.assertEqual(r_idor.json().get("error_code"), "session_not_found")
+
+            # 4. Alice может отозвать одну из своих других сессий
+            r_del_one = client.delete(f"/api/auth/sessions/{other_sid}", headers=h3)
+            self.assertEqual(r_del_one.status_code, 200)
+            self.assertEqual(len(client.get("/api/auth/sessions", headers=h3).json()["sessions"]), 2)
+
+            # 5. revoke-all убивает остальные сессии, оставляя текущую рабочей
+            r_rev_all = client.post(
+                "/api/auth/sessions/revoke-all",
+                json={"keep_current": True},
+                headers=h3,
+            )
+            self.assertEqual(r_rev_all.status_code, 200)
+            self.assertEqual(r_rev_all.json()["revoked_count"], 1)
+            self.assertEqual(client.get("/api/auth/me", headers=h3).status_code, 200)
+            self.assertEqual(client.get("/api/auth/me", headers=h1).status_code, 401)
+            self.assertEqual(client.get("/api/auth/me", headers=h2).status_code, 401)
+
+            # 6. Смена пароля: неверный старый / короткий / совпадающий / успешная смена + отзыв других
+            r_l4 = client.post(
+                "/api/auth/login",
+                json={"username": "sec_alice", "password": "OldPass1234"},
+                headers={"Origin": "http://testserver"},
+            )
+            alice_tok4 = r_l4.cookies.get(SESSION_COOKIE_NAME) or ""
+            h4 = self._auth_headers(alice_tok4)
+
+            r_bad_old = client.post(
+                "/api/auth/password",
+                json={"current_password": "WrongOld99", "new_password": "NewStrongPass99"},
+                headers=h3,
+            )
+            self.assertEqual(r_bad_old.status_code, 400)
+            self.assertEqual(r_bad_old.json().get("error_code"), "invalid_current_password")
+
+            r_short = client.post(
+                "/api/auth/password",
+                json={"current_password": "OldPass1234", "new_password": "short"},
+                headers=h3,
+            )
+            self.assertEqual(r_short.status_code, 400)
+            self.assertEqual(r_short.json().get("error_code"), "password_too_short")
+
+            r_same = client.post(
+                "/api/auth/password",
+                json={"current_password": "OldPass1234", "new_password": "OldPass1234"},
+                headers=h3,
+            )
+            self.assertEqual(r_same.status_code, 400)
+            self.assertEqual(r_same.json().get("error_code"), "password_same_as_old")
+
+            r_ok_pw = client.post(
+                "/api/auth/password",
+                json={
+                    "current_password": "OldPass1234",
+                    "new_password": "NewStrongPass99",
+                    "logout_others": True,
+                },
+                headers=h3,
+            )
+            self.assertEqual(r_ok_pw.status_code, 200)
+            self.assertTrue(r_ok_pw.json()["changed"])
+            self.assertEqual(r_ok_pw.json()["revoked_other_sessions"], 1)
+            # Текущая сессия h3 жива, h4 отозвана
+            self.assertEqual(client.get("/api/auth/me", headers=h3).status_code, 200)
+            self.assertEqual(client.get("/api/auth/me", headers=h4).status_code, 401)
+
+            # Вход со старым паролем -> 401, с новым -> 200
+            self.assertEqual(
+                client.post(
+                    "/api/auth/login",
+                    json={"username": "sec_alice", "password": "OldPass1234"},
+                    headers={"Origin": "http://testserver"},
+                ).status_code,
+                401,
+            )
+            self.assertEqual(
+                client.post(
+                    "/api/auth/login",
+                    json={"username": "sec_alice", "password": "NewStrongPass99"},
+                    headers={"Origin": "http://testserver"},
+                ).status_code,
+                200,
+            )
+
+            # 7. GET /api/auth/security-events возвращает все записанные события Alice (и 0 событий Bob)
+            ev_res = client.get("/api/auth/security-events", headers=h3)
+            self.assertEqual(ev_res.status_code, 200)
+            ev_types = {e["event_type"] for e in ev_res.json()["events"]}
+            self.assertTrue(
+                {
+                    "login_failed",
+                    "login_success",
+                    "session_revoked",
+                    "sessions_revoked_all",
+                    "password_changed",
+                }.issubset(ev_types),
+                ev_types,
+            )
+            bob_ev = client.get("/api/auth/security-events", headers=bob_headers).json()["events"]
+            self.assertEqual(bob_ev, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import secrets
@@ -320,31 +321,69 @@ def update_user_role(
         conn.close()
 
 
-def create_session(user_id: int, db_path: Path | None = None) -> dict:
-    """Создаёт токен сессии (в SQLite сохраняется только SHA-256 хэш) и очищает просроченные сессии."""
+_SESSION_LAST_SEEN_THROTTLE_SECONDS = 300  # Не чаще 1 раза в 5 минут
+
+
+def _derive_public_session_id(token_hash: str) -> str:
+    """Формирует публичный непрозрачный ID сессии (без утечки сырого токена или его SHA-256 хэша)."""
+    return hashlib.sha256(f"sid:{token_hash}".encode("utf-8")).hexdigest()[:20]
+
+
+def create_session(
+    user_id: int,
+    db_path: Path | None = None,
+    *,
+    user_agent: str | None = None,
+    device_label: str | None = None,
+    ip_address: str | None = None,
+) -> dict:
+    """Создаёт токен сессии (в БД сохраняется только SHA-256 хэш и метаданные устройства) и очищает просроченные."""
     token = secrets.token_urlsafe(32)
     token_hash = hash_session_token(token)
+    session_id = _derive_public_session_id(token_hash)
     now = _utc_now()
     now_iso = now.isoformat()
     expires = now + timedelta(days=SESSION_TTL_DAYS)
     expires_iso = expires.isoformat()
+    clean_ua = (user_agent or "").strip()[:300] or None
+    clean_device = (device_label or "").strip()[:120] or (
+        parse_user_agent_device(clean_ua) if clean_ua else None
+    )
+    clean_ip = (ip_address or "").strip()[:64] or None
     conn = _connect(db_path)
     try:
         with _immediate_tx(conn):
             conn.execute("DELETE FROM sessions WHERE expires_at <= ?;", (now_iso,))
             conn.execute(
                 """
-                INSERT INTO sessions (token, user_id, created_at, expires_at)
-                VALUES (?, ?, ?, ?);
+                INSERT INTO sessions (
+                    token, user_id, session_id, user_agent, device_label, ip_address,
+                    last_seen_at, created_at, expires_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
-                (token_hash, user_id, now_iso, expires_iso),
+                (
+                    token_hash,
+                    user_id,
+                    session_id,
+                    clean_ua,
+                    clean_device,
+                    clean_ip,
+                    now_iso,
+                    now_iso,
+                    expires_iso,
+                ),
             )
     finally:
         conn.close()
     return {
+        "id": session_id,
         "token": token,
         "user_id": user_id,
+        "device_label": clean_device,
+        "ip_address": clean_ip,
         "created_at": now_iso,
+        "last_seen_at": now_iso,
         "expires_at": expires_iso,
     }
 
@@ -352,16 +391,28 @@ def create_session(user_id: int, db_path: Path | None = None) -> dict:
 def get_user_by_session_token(
     token: str,
     db_path: Path | None = None,
+    *,
+    user_agent: str | None = None,
+    device_label: str | None = None,
+    ip_address: str | None = None,
 ) -> dict | None:
-    """Возвращает пользователя по действующему токену сессии (поиск по SHA-256 хэшу) и проверяет срок подписки."""
+    """Возвращает пользователя по действующему токену сессии (SHA-256) и лениво обновляет last_seen_at (раз в 5 мин)."""
     if not token:
         return None
     token_hash = hash_session_token(token)
+    now = _utc_now()
+    now_iso = now.isoformat()
     conn = _connect(db_path)
     try:
         row = conn.execute(
             """
-            SELECT u.*, s.expires_at AS session_expires_at
+            SELECT u.*,
+                   s.expires_at AS session_expires_at,
+                   s.session_id AS session_public_id,
+                   s.last_seen_at AS session_last_seen_at,
+                   s.user_agent AS session_user_agent,
+                   s.device_label AS session_device_label,
+                   s.ip_address AS session_ip_address
             FROM sessions s
             JOIN users u ON u.id = s.user_id
             WHERE s.token = ?;
@@ -372,10 +423,38 @@ def get_user_by_session_token(
             return None
 
         expires_dt = _parse_iso_utc(row["session_expires_at"])
-        if expires_dt is None or expires_dt <= _utc_now():
+        if expires_dt is None or expires_dt <= now:
             with _immediate_tx(conn):
                 conn.execute("DELETE FROM sessions WHERE token = ?;", (token_hash,))
             return None
+
+        last_seen_dt = _parse_iso_utc(row["session_last_seen_at"])
+        needs_touch = (
+            last_seen_dt is None
+            or (now - last_seen_dt).total_seconds() >= _SESSION_LAST_SEEN_THROTTLE_SECONDS
+            or not row["session_public_id"]
+        )
+        if needs_touch:
+            pub_id = row["session_public_id"] or _derive_public_session_id(token_hash)
+            clean_ua = (user_agent or "").strip()[:300] or row["session_user_agent"]
+            clean_dev = (
+                (device_label or "").strip()[:120]
+                or row["session_device_label"]
+                or (parse_user_agent_device(clean_ua) if clean_ua else None)
+            )
+            clean_ip = (ip_address or "").strip()[:64] or row["session_ip_address"]
+            try:
+                with conn:
+                    conn.execute(
+                        """
+                        UPDATE sessions
+                        SET session_id = ?, user_agent = ?, device_label = ?, ip_address = ?, last_seen_at = ?
+                        WHERE token = ?;
+                        """,
+                        (pub_id, clean_ua, clean_dev, clean_ip, now_iso, token_hash),
+                    )
+            except Exception:
+                pass
 
         user_row = _sync_expired_user_row(conn, row)
         return _row_to_user_with_usage(conn, user_row)
@@ -392,6 +471,212 @@ def delete_session(token: str, db_path: Path | None = None) -> None:
     try:
         with conn:
             conn.execute("DELETE FROM sessions WHERE token = ?;", (token_hash,))
+    finally:
+        conn.close()
+
+
+def list_user_sessions(
+    user_id: int,
+    current_token: str | None = None,
+    db_path: Path | None = None,
+) -> list[dict]:
+    """Возвращает активные сессии пользователя (без токенов/хэшей), помечая текущую is_current."""
+    now_iso = _utc_now_iso()
+    current_hash = hash_session_token(current_token) if current_token else ""
+    conn = _connect(db_path)
+    try:
+        with conn:
+            conn.execute(
+                "DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?;",
+                (int(user_id), now_iso),
+            )
+        rows = conn.execute(
+            """
+            SELECT token, session_id, device_label, ip_address, created_at, last_seen_at, expires_at
+            FROM sessions
+            WHERE user_id = ? AND expires_at > ?
+            ORDER BY COALESCE(last_seen_at, created_at) DESC, created_at DESC;
+            """,
+            (int(user_id), now_iso),
+        ).fetchall()
+
+        sessions: list[dict] = []
+        for r in rows:
+            tok_hash = str(r["token"] or "")
+            pub_id = str(r["session_id"] or "") or _derive_public_session_id(tok_hash)
+            if not r["session_id"] and tok_hash:
+                try:
+                    with conn:
+                        conn.execute(
+                            "UPDATE sessions SET session_id = ? WHERE token = ?;",
+                            (pub_id, tok_hash),
+                        )
+                except Exception:
+                    pass
+            sessions.append(
+                {
+                    "id": pub_id,
+                    "device_label": r["device_label"] or None,
+                    "ip_address": r["ip_address"] or None,
+                    "created_at": str(r["created_at"]),
+                    "last_seen_at": str(r["last_seen_at"] or r["created_at"]),
+                    "is_current": bool(current_hash and tok_hash == current_hash),
+                }
+            )
+        sessions.sort(key=lambda s: (not s["is_current"],), reverse=False)
+        return sessions
+    finally:
+        conn.close()
+
+
+def revoke_user_session(
+    user_id: int,
+    session_id: str,
+    current_token: str | None = None,
+    db_path: Path | None = None,
+) -> str:
+    """Отзывает конкретную сессию владельца. Возвращает 'revoked' | 'cannot_revoke_current' | 'not_found'."""
+    clean_sid = str(session_id or "").strip()
+    if not clean_sid:
+        return "not_found"
+    current_hash = hash_session_token(current_token) if current_token else ""
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT token, session_id FROM sessions WHERE user_id = ?;",
+            (int(user_id),),
+        ).fetchall()
+        target_hash: str | None = None
+        for r in rows:
+            tok_hash = str(r["token"] or "")
+            pub_id = str(r["session_id"] or "") or _derive_public_session_id(tok_hash)
+            if pub_id == clean_sid:
+                target_hash = tok_hash
+                break
+        if target_hash is None:
+            return "not_found"
+        if current_hash and target_hash == current_hash:
+            return "cannot_revoke_current"
+        with conn:
+            cur = conn.execute(
+                "DELETE FROM sessions WHERE token = ? AND user_id = ?;",
+                (target_hash, int(user_id)),
+            )
+            return "revoked" if cur.rowcount > 0 else "not_found"
+    finally:
+        conn.close()
+
+
+def revoke_other_user_sessions(
+    user_id: int,
+    current_token: str | None = None,
+    *,
+    keep_current: bool = True,
+    db_path: Path | None = None,
+) -> int:
+    """Отзывает все сессии пользователя (кроме текущей при keep_current=True) и возвращает число удалённых."""
+    current_hash = hash_session_token(current_token) if current_token else ""
+    conn = _connect(db_path)
+    try:
+        with conn:
+            if keep_current and current_hash:
+                cur = conn.execute(
+                    "DELETE FROM sessions WHERE user_id = ? AND token != ?;",
+                    (int(user_id), current_hash),
+                )
+            else:
+                cur = conn.execute(
+                    "DELETE FROM sessions WHERE user_id = ?;",
+                    (int(user_id),),
+                )
+            return max(0, int(cur.rowcount))
+    finally:
+        conn.close()
+
+
+def update_user_password_hash(
+    user_id: int,
+    new_password_hash: str,
+    db_path: Path | None = None,
+) -> bool:
+    """Обновляет PBKDF2-хэш пароля пользователя."""
+    conn = _connect(db_path)
+    try:
+        with conn:
+            cur = conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?;",
+                (new_password_hash, int(user_id)),
+            )
+            return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def record_security_event(
+    user_id: int,
+    event_type: str,
+    *,
+    device_label: str | None = None,
+    ip_address: str | None = None,
+    db_path: Path | None = None,
+) -> dict:
+    """Записывает событие безопасности в таблицу security_events."""
+    now_iso = _utc_now_iso()
+    clean_type = str(event_type or "").strip()[:64]
+    clean_dev = (device_label or "").strip()[:120] or None
+    clean_ip = (ip_address or "").strip()[:64] or None
+    conn = _connect(db_path)
+    try:
+        with conn:
+            cur = conn.execute(
+                """
+                INSERT INTO security_events (user_id, event_type, device_label, ip_address, created_at)
+                VALUES (?, ?, ?, ?, ?);
+                """,
+                (int(user_id), clean_type, clean_dev, clean_ip, now_iso),
+            )
+            ev_id = int(cur.lastrowid or 0)
+        return {
+            "id": ev_id,
+            "user_id": int(user_id),
+            "event_type": clean_type,
+            "device_label": clean_dev,
+            "ip_address": clean_ip,
+            "created_at": now_iso,
+        }
+    finally:
+        conn.close()
+
+
+def list_security_events(
+    user_id: int,
+    limit: int = 20,
+    db_path: Path | None = None,
+) -> list[dict]:
+    """Возвращает последние N событий безопасности пользователя."""
+    safe_limit = max(1, min(100, int(limit)))
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            """
+            SELECT id, event_type, device_label, ip_address, created_at
+            FROM security_events
+            WHERE user_id = ?
+            ORDER BY created_at DESC, id DESC
+            LIMIT ?;
+            """,
+            (int(user_id), safe_limit),
+        ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "event_type": str(r["event_type"]),
+                "device_label": r["device_label"] or None,
+                "ip_address": r["ip_address"] or None,
+                "created_at": str(r["created_at"]),
+            }
+            for r in rows
+        ]
     finally:
         conn.close()
 

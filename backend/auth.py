@@ -117,14 +117,26 @@ def extract_session_token(request: Request) -> str | None:
 
 
 async def get_session_user_raw(request: Request) -> dict | None:
-    """Возвращает пользователя по токену сессии и обновляет last_device при смене устройства."""
+    """Возвращает пользователя по токену сессии и обновляет last_device / last_seen_at."""
     token = extract_session_token(request)
     if not token:
         return None
+    from backend.rate_limit import get_client_ip
+
     db_path = request.app.state.db_path
-    user = await asyncio.to_thread(get_user_by_session_token, token, db_path)
+    raw_ua = request.headers.get("User-Agent")
+    parsed_device = parse_user_agent_device(raw_ua)
+    client_ip = get_client_ip(request)
+    user = await asyncio.to_thread(
+        lambda: get_user_by_session_token(
+            token,
+            db_path,
+            user_agent=raw_ua,
+            device_label=parsed_device,
+            ip_address=client_ip,
+        )
+    )
     if user is not None and not user.get("is_blocked"):
-        parsed_device = parse_user_agent_device(request.headers.get("User-Agent"))
         if parsed_device and parsed_device != user.get("last_device"):
             user["last_device"] = await asyncio.to_thread(
                 update_user_last_device_if_changed,

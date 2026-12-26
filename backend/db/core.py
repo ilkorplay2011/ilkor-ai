@@ -31,7 +31,15 @@ _PG_POOLS_LOCK = threading.Lock()
 _PG_POOLS: dict[str, Any] = {}
 
 _PG_SERIAL_TABLES = frozenset(
-    {"users", "promo_codes", "promo_redemptions", "global_memory", "messages", "admin_logs"}
+    {
+        "users",
+        "promo_codes",
+        "promo_redemptions",
+        "global_memory",
+        "messages",
+        "admin_logs",
+        "security_events",
+    }
 )
 _INSERT_TABLE_RE = re.compile(
     r"^\s*INSERT\s+INTO\s+([a-zA-Z_][a-zA-Z0-9_]*)\b",
@@ -476,15 +484,52 @@ def _init_pg_db(conn: _PgConnectionWrapper) -> None:
             CREATE TABLE IF NOT EXISTS sessions (
                 token TEXT PRIMARY KEY,
                 user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                session_id TEXT,
+                user_agent TEXT,
+                device_label TEXT,
+                ip_address TEXT,
+                last_seen_at TEXT,
                 created_at TEXT NOT NULL,
                 expires_at TEXT NOT NULL
             );
             """
         )
+        for col_ddl in (
+            "session_id TEXT",
+            "user_agent TEXT",
+            "device_label TEXT",
+            "ip_address TEXT",
+            "last_seen_at TEXT",
+        ):
+            conn.execute(f"ALTER TABLE sessions ADD COLUMN IF NOT EXISTS {col_ddl};")
         conn.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_sessions_user_id
             ON sessions(user_id);
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_sessions_session_id
+            ON sessions(session_id);
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS security_events (
+                id SERIAL PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                event_type TEXT NOT NULL,
+                device_label TEXT,
+                ip_address TEXT,
+                created_at TEXT NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_security_events_user_created
+            ON security_events(user_id, created_at DESC, id DESC);
             """
         )
         conn.execute(
@@ -825,10 +870,51 @@ def init_db(db_path: Path | str | None = None) -> Path | str:
                 CREATE TABLE IF NOT EXISTS sessions (
                     token TEXT PRIMARY KEY,
                     user_id INTEGER NOT NULL,
+                    session_id TEXT,
+                    user_agent TEXT,
+                    device_label TEXT,
+                    ip_address TEXT,
+                    last_seen_at TEXT,
                     created_at TEXT NOT NULL,
                     expires_at TEXT NOT NULL,
                     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
                 );
+                """
+            )
+            sess_cols = _table_columns(conn, "sessions")
+            if "session_id" not in sess_cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN session_id TEXT;")
+            if "user_agent" not in sess_cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN user_agent TEXT;")
+            if "device_label" not in sess_cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN device_label TEXT;")
+            if "ip_address" not in sess_cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN ip_address TEXT;")
+            if "last_seen_at" not in sess_cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN last_seen_at TEXT;")
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_sessions_session_id
+                ON sessions(session_id);
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS security_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    event_type TEXT NOT NULL,
+                    device_label TEXT,
+                    ip_address TEXT,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_security_events_user_created
+                ON security_events(user_id, created_at DESC, id DESC);
                 """
             )
             conn.execute(

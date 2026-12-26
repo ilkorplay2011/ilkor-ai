@@ -79,6 +79,11 @@ TABLE_SPECS: list[tuple[str, list[tuple[str, Any]]]] = [
         [
             ("token", ""),
             ("user_id", None),
+            ("session_id", None),
+            ("user_agent", None),
+            ("device_label", None),
+            ("ip_address", None),
+            ("last_seen_at", None),
             ("created_at", ""),
             ("expires_at", ""),
         ],
@@ -184,6 +189,17 @@ TABLE_SPECS: list[tuple[str, list[tuple[str, Any]]]] = [
             ("size_bytes", 0),
             ("created_at", ""),
             ("updated_at", ""),
+        ],
+    ),
+    (
+        "security_events",
+        [
+            ("id", None),
+            ("user_id", None),
+            ("event_type", ""),
+            ("device_label", None),
+            ("ip_address", None),
+            ("created_at", ""),
         ],
     ),
     (
@@ -351,6 +367,14 @@ def _normalize_row(
         if str(out.get("studio_type") or "") not in ("slides", "charts"):
             return None
         if not str(out.get("id") or "").strip():
+            return None
+        return out
+
+    if table_name == "security_events":
+        uid = out.get("user_id")
+        if uid is None or int(uid) not in valid_user_ids:
+            return None
+        if not str(out.get("event_type") or "").strip():
             return None
         return out
 
