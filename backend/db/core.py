@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +21,14 @@ except ImportError:  # pragma: no cover - psycopg опционален для ч
     psycopg = None  # type: ignore[assignment]
     _PgTransactionStatus = None  # type: ignore[assignment]
     _pg_dict_row = None  # type: ignore[assignment]
+
+try:
+    from psycopg_pool import ConnectionPool as _PgConnectionPool  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - fallback на прямое psycopg.connect, если psycopg_pool не установлен
+    _PgConnectionPool = None  # type: ignore[assignment]
+
+_PG_POOLS_LOCK = threading.Lock()
+_PG_POOLS: dict[str, Any] = {}
 
 _PG_SERIAL_TABLES = frozenset(
     {"users", "promo_codes", "promo_redemptions", "global_memory", "messages", "admin_logs"}
@@ -183,8 +192,10 @@ class _PgConnectionWrapper:
 
     is_postgres = True
 
-    def __init__(self, raw_conn: Any) -> None:
+    def __init__(self, raw_conn: Any, *, pool: Any = None) -> None:
         self._conn = raw_conn
+        self._pool = pool
+        self._sp_counter = 0
 
     @property
     def in_transaction(self) -> bool:
@@ -200,14 +211,23 @@ class _PgConnectionWrapper:
         if stripped_upper == "BEGIN IMMEDIATE":
             if not self.in_transaction:
                 with self._conn.cursor() as cur:
-                    cur.execute("SELECT 1;")
+                    cur.execute("BEGIN;")
             return _PgCursorWrapper(rows=[], rowcount=-1, lastrowid=None)
 
         pg_sql = _translate_sql_for_pg(sql)
         pg_sql, expect_id = _append_returning_id_if_needed(pg_sql)
         pg_params = None if params is None else tuple(params)
+        use_savepoint = self.in_transaction and not stripped_upper.startswith(
+            ("BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE")
+        )
+        sp_name: str | None = None
+        if use_savepoint:
+            self._sp_counter += 1
+            sp_name = f"ilkor_sp_{self._sp_counter}"
         try:
             with self._conn.cursor() as cur:
+                if sp_name is not None:
+                    cur.execute(f"SAVEPOINT {sp_name};")
                 cur.execute(pg_sql, pg_params)
                 rowcount = cur.rowcount
                 lastrowid: int | None = None
@@ -219,8 +239,17 @@ class _PgConnectionWrapper:
                             lastrowid = int(fetched[0]["id"])
                     else:
                         rows = fetched
+                if sp_name is not None:
+                    cur.execute(f"RELEASE SAVEPOINT {sp_name};")
                 return _PgCursorWrapper(rows=rows, rowcount=rowcount, lastrowid=lastrowid)
         except Exception as exc:
+            if sp_name is not None and self.in_transaction:
+                try:
+                    with self._conn.cursor() as sp_cur:
+                        sp_cur.execute(f"ROLLBACK TO SAVEPOINT {sp_name};")
+                        sp_cur.execute(f"RELEASE SAVEPOINT {sp_name};")
+                except Exception:
+                    pass
             if psycopg is not None and isinstance(exc, psycopg.IntegrityError):
                 raise sqlite3.IntegrityError(str(exc)) from exc
             if psycopg is not None and isinstance(exc, psycopg.Error):
@@ -234,6 +263,14 @@ class _PgConnectionWrapper:
         self._conn.rollback()
 
     def close(self) -> None:
+        if self._pool is not None:
+            try:
+                if self.in_transaction:
+                    self._conn.rollback()
+            except Exception:
+                pass
+            self._pool.putconn(self._conn)
+            return
         self._conn.close()
 
     def __enter__(self) -> "_PgConnectionWrapper":
@@ -247,16 +284,60 @@ class _PgConnectionWrapper:
         return False
 
 
+def init_pg_pool(
+    db_path: Path | str | None = None,
+    *,
+    min_size: int = 1,
+    max_size: int = 10,
+) -> Any | None:
+    """Инициализирует пул соединений PostgreSQL (psycopg_pool.ConnectionPool) с безопасным fallback."""
+    backend, target = _resolve_db_target(db_path)
+    if backend != "postgres" or _PgConnectionPool is None or psycopg is None or _pg_dict_row is None:
+        return None
+    dsn = str(target)
+    with _PG_POOLS_LOCK:
+        existing = _PG_POOLS.get(dsn)
+        if existing is not None:
+            return existing
+        pool = _PgConnectionPool(
+            conninfo=dsn,
+            min_size=max(1, int(min_size)),
+            max_size=max(1, int(max_size)),
+            open=True,
+            kwargs={"row_factory": _pg_dict_row, "connect_timeout": 10},
+        )
+        _PG_POOLS[dsn] = pool
+        return pool
+
+
+def close_pg_pools() -> None:
+    """Закрывает все открытые пулы соединений PostgreSQL (вызывается в lifespan shutdown)."""
+    with _PG_POOLS_LOCK:
+        pools = list(_PG_POOLS.values())
+        _PG_POOLS.clear()
+    for pool in pools:
+        try:
+            pool.close()
+        except Exception:
+            pass
+
+
 def _connect(db_path: Path | str | None = None) -> Any:
-    """Открывает подключение к PostgreSQL (если задан DATABASE_URL) или локальной SQLite."""
+    """Открывает подключение к PostgreSQL (через пул или напрямую) либо к локальной SQLite."""
     backend, target = _resolve_db_target(db_path)
     if backend == "postgres":
         if psycopg is None or _pg_dict_row is None:
             raise RuntimeError(
                 "Для работы с PostgreSQL установите пакет psycopg[binary] (pip install -r requirements.txt)."
             )
+        dsn = str(target)
+        with _PG_POOLS_LOCK:
+            pool = _PG_POOLS.get(dsn)
+        if pool is not None:
+            raw_conn = pool.getconn()
+            return _PgConnectionWrapper(raw_conn, pool=pool)
         raw_conn = psycopg.connect(
-            str(target),
+            dsn,
             row_factory=_pg_dict_row,
             connect_timeout=10,
         )
@@ -286,6 +367,17 @@ def _immediate_tx(conn: Any):
         if conn.in_transaction:
             conn.rollback()
         raise
+
+
+def _pg_advisory_xact_lock(conn: Any, lock_id: int) -> None:
+    """Берёт транзакционную advisory-блокировку в PostgreSQL (no-op в SQLite)."""
+    if getattr(conn, "is_postgres", False):
+        conn.execute("SELECT pg_advisory_xact_lock(?);", (int(lock_id),))
+
+
+def _for_update_clause(conn: Any) -> str:
+    """Возвращает ' FOR UPDATE' для PostgreSQL и пустую строку для SQLite."""
+    return " FOR UPDATE" if getattr(conn, "is_postgres", False) else ""
 
 
 def _table_columns(conn: sqlite3.Connection, table_name: str) -> set[str]:
@@ -322,6 +414,19 @@ def _init_pg_db(conn: _PgConnectionWrapper) -> None:
             );
             """
         )
+        for col_ddl in (
+            "email TEXT",
+            "subscription_expires_at TEXT",
+            "custom_daily_limit INTEGER",
+            "custom_model_limits_json TEXT",
+            "allow_pro INTEGER",
+            "allow_web_search INTEGER NOT NULL DEFAULT 1",
+            "allow_file_upload INTEGER NOT NULL DEFAULT 1",
+            "is_blocked INTEGER NOT NULL DEFAULT 0",
+            "last_active_at TEXT",
+            "last_device TEXT",
+        ):
+            conn.execute(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {col_ddl};")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS promo_codes (

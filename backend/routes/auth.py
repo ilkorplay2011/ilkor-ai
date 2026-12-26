@@ -22,7 +22,7 @@ from backend.auth import (
     serialize_user,
     verify_password,
 )
-from backend.rate_limit import enforce_rate_limit, get_client_ip
+from backend.rate_limit import enforce_rate_limit, get_client_ip, is_trusted_proxy
 from backend.database import (
     _UNSET,
     admin_update_user,
@@ -191,6 +191,8 @@ def _is_ollama_model_installed(installed: set[str], model_id: str) -> bool:
 def _is_https_request(request: Request) -> bool:
     if request.url.scheme == "https":
         return True
+    if not is_trusted_proxy(request):
+        return False
     forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
     return forwarded_proto == "https"
 
@@ -371,7 +373,6 @@ async def register_user(
     _set_session_cookie(response, session["token"], secure=_is_https_request(request))
     return {
         "user": serialize_user(user, global_limits=global_limits),
-        "token": session["token"],
     }
 
 
@@ -387,29 +388,44 @@ async def login_user(
     if not username or not password:
         raise auth_http_error(400, "missing_fields", "Введите логин и пароль.")
 
-    client_host = (request.client.host if request.client else "local") or "local"
-    rate_key = f"{client_host}:{username.lower()[:64]}"
-    _check_rate_limit(request, "login_failed_attempts", rate_key)
+    client_ip = get_client_ip(request)
+    rate_key = f"{client_ip}:{username.lower()[:64]}"
+    # Атомарный учёт попыток ДО asyncio.to_thread: защита от параллельного брутфорса и password spraying
+    enforce_rate_limit(
+        request,
+        "login_attempts",
+        rate_key,
+        max_requests=AUTH_RATE_LIMIT_MAX_ATTEMPTS,
+        window_seconds=AUTH_RATE_LIMIT_WINDOW_SECONDS,
+        message="Слишком много неудачных попыток. Попробуйте через минуту.",
+    )
+    enforce_rate_limit(
+        request,
+        "login_ip_attempts",
+        f"ip:{client_ip}",
+        max_requests=max(AUTH_RATE_LIMIT_MAX_ATTEMPTS * 4, 20),
+        window_seconds=AUTH_RATE_LIMIT_WINDOW_SECONDS,
+        message="Слишком много попыток входа с вашего IP. Попробуйте через минуту.",
+    )
 
     if len(password) > MAX_PASSWORD_LENGTH:
-        _record_failed_attempt(request, "login_failed_attempts", rate_key)
         raise auth_http_error(401, "invalid_credentials", "Неверный логин или пароль.")
 
     db_path = request.app.state.db_path
     user_with_hash = await asyncio.to_thread(get_user_by_username, username, db_path)
     if not user_with_hash:
         await asyncio.to_thread(verify_password, password, _DUMMY_PASSWORD_HASH)
-        _record_failed_attempt(request, "login_failed_attempts", rate_key)
         raise auth_http_error(401, "invalid_credentials", "Неверный логин или пароль.")
 
     valid = await asyncio.to_thread(
         verify_password, password, user_with_hash["password_hash"]
     )
     if not valid:
-        _record_failed_attempt(request, "login_failed_attempts", rate_key)
         raise auth_http_error(401, "invalid_credentials", "Неверный логин или пароль.")
 
-    _clear_failed_attempts(request, "login_failed_attempts", rate_key)
+    buckets = getattr(request.app.state, "rate_limit_buckets", None)
+    if isinstance(buckets, dict) and isinstance(buckets.get("login_attempts"), dict):
+        buckets["login_attempts"].pop(rate_key, None)
     if user_with_hash.get("is_blocked"):
         raise auth_http_error(
             403,
@@ -431,7 +447,6 @@ async def login_user(
     _set_session_cookie(response, session["token"], secure=_is_https_request(request))
     return {
         "user": serialize_user(user_with_hash, global_limits=global_limits),
-        "token": session["token"],
     }
 
 
@@ -475,24 +490,41 @@ async def redeem_subscription_promo(
     user: dict = Depends(get_current_user),
 ) -> dict:
     """Активирует промокод для текущего пользователя и обновляет подписку."""
+    client_ip = get_client_ip(request)
     promo_rate_key = f"user:{user['id']}"
-    _check_rate_limit(request, "promo_failed_attempts", promo_rate_key)
+    # Атомарный учёт попыток ДО asyncio.to_thread (per-user + per-IP)
+    enforce_rate_limit(
+        request,
+        "promo_attempts",
+        promo_rate_key,
+        max_requests=AUTH_RATE_LIMIT_MAX_ATTEMPTS,
+        window_seconds=AUTH_RATE_LIMIT_WINDOW_SECONDS,
+        message="Слишком много попыток активации промокода. Попробуйте через минуту.",
+    )
+    enforce_rate_limit(
+        request,
+        "promo_ip_attempts",
+        f"ip:{client_ip}",
+        max_requests=max(AUTH_RATE_LIMIT_MAX_ATTEMPTS * 2, 10),
+        window_seconds=AUTH_RATE_LIMIT_WINDOW_SECONDS,
+        message="Слишком много попыток активации промокода с вашего IP. Попробуйте через минуту.",
+    )
     raw_code = (payload.code or "").strip()
     if len(raw_code) > 64:
-        _record_failed_attempt(request, "promo_failed_attempts", promo_rate_key)
         raise HTTPException(status_code=400, detail=_ADMIN_ERROR_MESSAGES["invalid_promo_code"])
     db_path = request.app.state.db_path
     try:
         res = await asyncio.to_thread(redeem_promo_code, user["id"], raw_code, db_path)
     except ValueError as exc:
-        _record_failed_attempt(request, "promo_failed_attempts", promo_rate_key)
         code_err = str(exc)
         raise HTTPException(
             status_code=400,
             detail=_ADMIN_ERROR_MESSAGES.get(code_err, "Не удалось активировать промокод."),
         ) from exc
 
-    _clear_failed_attempts(request, "promo_failed_attempts", promo_rate_key)
+    buckets = getattr(request.app.state, "rate_limit_buckets", None)
+    if isinstance(buckets, dict) and isinstance(buckets.get("promo_attempts"), dict):
+        buckets["promo_attempts"].pop(promo_rate_key, None)
 
     global_limits = await asyncio.to_thread(get_global_limits, db_path)
     promo = res["promo"]

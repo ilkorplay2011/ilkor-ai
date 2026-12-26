@@ -7,10 +7,11 @@ import html
 import ipaddress
 import logging
 import re
+import socket
 import sys
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
@@ -59,28 +60,17 @@ _INTERNAL_EXACT_HOSTS = frozenset(
 _MAX_RSS_XML_CHARS = 1_000_000
 _MAX_PAGE_HTML_CHARS = 600_000
 _MAX_PAGE_CONTENT_LENGTH_BYTES = 2 * 1024 * 1024
+_ALLOWED_EXTERNAL_PORTS = frozenset({80, 443})
+_MAX_PAGE_REDIRECT_HOPS = 3
+_REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
+_OBFUSCATED_IP_LABEL_RE = re.compile(r"^(?:0x[0-9a-f]+|\d+)$", re.IGNORECASE)
 _XML_ENTITY_DECL_RE = re.compile(r"<!ENTITY\b", re.IGNORECASE)
 
 
-def _is_safe_external_url(raw_url: str) -> bool:
-    """Блокирует SSRF-обращения к loopback, приватным, link-local, metadata и .local/.internal адресам."""
-    try:
-        parsed = urlparse(str(raw_url or "").strip())
-    except ValueError:
-        return False
-    if parsed.scheme not in ("http", "https"):
-        return False
-    host = (parsed.hostname or "").strip().lower().rstrip(".")
-    if not host:
-        return False
-    if host in _INTERNAL_EXACT_HOSTS or host.endswith(_INTERNAL_HOST_SUFFIXES):
-        return False
-    try:
-        ip_obj = ipaddress.ip_address(host)
-    except ValueError:
-        if re.fullmatch(r"[\d.]+", host):
-            return False
-        return True
+def _is_public_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Проверяет, что IP-адрес является публично маршрутизируемым (не loopback/private/link-local/reserved)."""
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        ip_obj = ip_obj.ipv4_mapped
     return bool(
         ip_obj.is_global
         and not (
@@ -92,6 +82,84 @@ def _is_safe_external_url(raw_url: str) -> bool:
             or ip_obj.is_unspecified
         )
     )
+
+
+def _is_obfuscated_ip_host(host: str) -> bool:
+    """Обнаруживает hex/octal/integer-записи IP-адресов (0x7f000001, 2130706433, 0177.0.0.1, 0x7f.0.0.1)."""
+    labels = [part for part in host.split(".") if part != ""]
+    if not labels:
+        return True
+    return all(bool(_OBFUSCATED_IP_LABEL_RE.match(label)) for label in labels)
+
+
+def _is_safe_external_url(raw_url: str) -> bool:
+    """Блокирует SSRF-обращения к loopback, приватным, link-local, metadata, нестандартным портам и hex/int IP."""
+    try:
+        parsed = urlparse(str(raw_url or "").strip())
+    except ValueError:
+        return False
+    if parsed.scheme not in ("http", "https"):
+        return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    try:
+        port = parsed.port
+    except ValueError:
+        return False
+    if port is not None and port not in _ALLOWED_EXTERNAL_PORTS:
+        return False
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        return False
+    if host in _INTERNAL_EXACT_HOSTS or host.endswith(_INTERNAL_HOST_SUFFIXES):
+        return False
+    try:
+        ip_obj = ipaddress.ip_address(host)
+    except ValueError:
+        if _is_obfuscated_ip_host(host):
+            return False
+        return True
+    return _is_public_ip(ip_obj)
+
+
+async def _is_safe_external_url_with_dns(
+    raw_url: str,
+    *,
+    fail_closed_on_dns_error: bool = True,
+) -> bool:
+    """Проверяет URL статически, а затем резолвит все A/AAAA записи и валидирует каждый IP."""
+    if not _is_safe_external_url(raw_url):
+        return False
+    parsed = urlparse(str(raw_url or "").strip())
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        pass
+
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        addrinfos = await asyncio.to_thread(
+            socket.getaddrinfo, host, port, 0, socket.SOCK_STREAM
+        )
+    except OSError:
+        return not fail_closed_on_dns_error
+
+    if not addrinfos:
+        return False
+    for info in addrinfos:
+        sockaddr = info[4]
+        if not sockaddr:
+            return False
+        raw_ip = str(sockaddr[0]).split("%", 1)[0]
+        try:
+            ip_obj = ipaddress.ip_address(raw_ip)
+        except ValueError:
+            return False
+        if not _is_public_ip(ip_obj):
+            return False
+    return True
 
 
 def _parse_rss_xml_safe(raw_xml: str) -> ET.Element:
@@ -353,6 +421,123 @@ def _clean_jina_markdown(raw_markdown: str) -> str:
     return text if len(text) >= 80 else ""
 
 
+async def _bounded_safe_get_text(
+    client: httpx.AsyncClient,
+    initial_url: str,
+    *,
+    headers: dict[str, str],
+    timeout: httpx.Timeout,
+    max_bytes: int = _MAX_PAGE_CONTENT_LENGTH_BYTES,
+    max_chars: int = _MAX_PAGE_HTML_CHARS,
+    strict_dns: bool = True,
+) -> tuple[str, int, dict[str, str], str]:
+    """Безопасно загружает текст по URL с ручными редиректами (<=3), DNS-валидацией и потоковым лимитом байт."""
+    current_url = str(initial_url or "").strip()
+    for hop in range(_MAX_PAGE_REDIRECT_HOPS + 1):
+        if not await _is_safe_external_url_with_dns(
+            current_url, fail_closed_on_dns_error=strict_dns
+        ):
+            logger.warning("Заблокирован небезопасный URL или DNS-адрес при чтении страницы: %s", current_url)
+            return ("blocked", 0, {}, "")
+
+        use_stream = isinstance(client, httpx.AsyncClient) or (
+            hasattr(client, "stream") and not hasattr(client, "get")
+        )
+        if use_stream:
+            async with client.stream(
+                "GET",
+                current_url,
+                headers=headers,
+                timeout=timeout,
+                follow_redirects=False,
+            ) as response:
+                resp_headers = {
+                    str(k).lower(): str(v)
+                    for k, v in (getattr(response, "headers", None) or {}).items()
+                }
+                if response.status_code in _REDIRECT_STATUS_CODES:
+                    location = (resp_headers.get("location") or "").strip()
+                    if not location or hop >= _MAX_PAGE_REDIRECT_HOPS:
+                        return ("blocked", response.status_code, resp_headers, "")
+                    current_url = urljoin(current_url, location)
+                    continue
+
+                try:
+                    final_url = str(response.url)
+                except RuntimeError:
+                    final_url = ""
+                if final_url and not _is_safe_external_url(final_url):
+                    logger.warning("Заблокирован редирект на внутренний адрес при чтении страницы: %s", final_url)
+                    return ("blocked", 0, {}, "")
+
+                if response.status_code != 200:
+                    return ("ok", response.status_code, resp_headers, "")
+
+                raw_cl = (resp_headers.get("content-length") or "").strip()
+                if raw_cl.isdigit() and int(raw_cl) > max_bytes:
+                    return ("blocked", response.status_code, resp_headers, "")
+
+                chunks: list[bytes] = []
+                total = 0
+                async for chunk in response.aiter_bytes():
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    if total > max_bytes:
+                        return ("blocked", response.status_code, resp_headers, "")
+                    chunks.append(chunk)
+                encoding = getattr(response, "encoding", None) or "utf-8"
+                text = b"".join(chunks).decode(encoding, errors="replace")[:max_chars]
+                return ("ok", response.status_code, resp_headers, text)
+        else:
+            response = await client.get(
+                current_url,
+                headers=headers,
+                timeout=timeout,
+                follow_redirects=False,
+            )
+            resp_headers = {
+                str(k).lower(): str(v)
+                for k, v in (getattr(response, "headers", None) or {}).items()
+            }
+            if response.status_code in _REDIRECT_STATUS_CODES:
+                location = (resp_headers.get("location") or "").strip()
+                if not location or hop >= _MAX_PAGE_REDIRECT_HOPS:
+                    return ("blocked", response.status_code, resp_headers, "")
+                current_url = urljoin(current_url, location)
+                continue
+
+            try:
+                final_url = str(response.url)
+            except RuntimeError:
+                final_url = ""
+            if final_url and not _is_safe_external_url(final_url):
+                logger.warning("Заблокирован редирект на внутренний адрес при чтении страницы: %s", final_url)
+                return ("blocked", 0, {}, "")
+
+            if response.status_code != 200:
+                return ("ok", response.status_code, resp_headers, "")
+
+            raw_cl = (resp_headers.get("content-length") or "").strip()
+            if raw_cl.isdigit() and int(raw_cl) > max_bytes:
+                return ("blocked", response.status_code, resp_headers, "")
+
+            raw_bytes = getattr(response, "content", None)
+            if isinstance(raw_bytes, (bytes, bytearray)):
+                if len(raw_bytes) > max_bytes:
+                    return ("blocked", response.status_code, resp_headers, "")
+                encoding = getattr(response, "encoding", None) or "utf-8"
+                text = bytes(raw_bytes).decode(encoding, errors="replace")[:max_chars]
+            else:
+                raw_text = response.text or ""
+                if len(raw_text.encode("utf-8")) > max_bytes:
+                    return ("blocked", response.status_code, resp_headers, "")
+                text = raw_text[:max_chars]
+            return ("ok", response.status_code, resp_headers, text)
+
+    return ("blocked", 0, {}, "")
+
+
 async def fetch_page_content(
     client: httpx.AsyncClient,
     url: str,
@@ -367,29 +552,23 @@ async def fetch_page_content(
         return ""
 
     timeout = httpx.Timeout(timeout_seconds, connect=min(3.0, timeout_seconds))
+    strict_dns = isinstance(client, httpx.AsyncClient)
 
     # 1. Прямая загрузка HTML + trafilatura
     try:
-        response = await client.get(
+        outcome, status_code, resp_headers, raw_text = await _bounded_safe_get_text(
+            client,
             target_url,
             headers=_PAGE_FETCH_HEADERS,
             timeout=timeout,
-            follow_redirects=True,
+            max_bytes=_MAX_PAGE_CONTENT_LENGTH_BYTES,
+            max_chars=_MAX_PAGE_HTML_CHARS,
+            strict_dns=strict_dns,
         )
-        try:
-            final_url = str(response.url)
-        except RuntimeError:
-            final_url = ""
-        if final_url and not _is_safe_external_url(final_url):
-            logger.warning("Заблокирован редирект на внутренний адрес при чтении страницы: %s", final_url)
+        if outcome == "blocked":
             return ""
-        if response.status_code == 200:
-            resp_headers = getattr(response, "headers", None) or {}
-            raw_cl = str(resp_headers.get("content-length") or "").strip()
-            if raw_cl.isdigit() and int(raw_cl) > _MAX_PAGE_CONTENT_LENGTH_BYTES:
-                return ""
+        if status_code == 200:
             content_type = str(resp_headers.get("content-type") or "").lower()
-            raw_text = (response.text or "")[:_MAX_PAGE_HTML_CHARS]
             if "text/plain" in content_type and raw_text.strip():
                 plain = re.sub(r"\s+", " ", raw_text).strip()
                 if len(plain) >= 120 and not _BOT_BLOCK_RE.search(plain):
@@ -406,14 +585,17 @@ async def fetch_page_content(
     # 2. Резервный парсер r.jina.ai
     try:
         jina_url = f"https://r.jina.ai/{target_url}"
-        jina_resp = await client.get(
+        jina_outcome, jina_status, _, jina_text = await _bounded_safe_get_text(
+            client,
             jina_url,
             headers={"Accept": "text/plain", "User-Agent": _WIKI_HEADERS["User-Agent"]},
             timeout=timeout,
-            follow_redirects=True,
+            max_bytes=_MAX_PAGE_CONTENT_LENGTH_BYTES,
+            max_chars=_MAX_PAGE_HTML_CHARS,
+            strict_dns=strict_dns,
         )
-        if jina_resp.status_code == 200:
-            cleaned = _clean_jina_markdown((jina_resp.text or "")[:_MAX_PAGE_HTML_CHARS])
+        if jina_outcome == "ok" and jina_status == 200:
+            cleaned = _clean_jina_markdown(jina_text)
             if cleaned:
                 return cleaned
     except asyncio.CancelledError:

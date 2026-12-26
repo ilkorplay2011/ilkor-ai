@@ -20,8 +20,9 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import config
 from backend.auth import auth_http_error, get_session_user_raw
-from backend.database import get_shared_chat_by_share_id, has_any_users, init_db
+from backend.database import close_pg_pools, get_shared_chat_by_share_id, has_any_users, init_db, init_pg_pool
 from backend.pptx_builder import build_pdf_bytes, build_pptx_bytes, safe_pdf_filename, safe_pptx_filename
+from backend.rate_limit import is_trusted_proxy
 from backend.routes import auth, chat, chats, export, extensions, files_feedback, folders, memory, system_tts
 from config import SERVER_HOST, SERVER_PORT, SESSION_COOKIE_NAME, get_db_path, get_db_target
 
@@ -143,6 +144,7 @@ async def lifespan(app: FastAPI):
         print("TTS ENV:", sys.executable, f"unavailable ({exc})", flush=True)
 
     db_target = get_db_target()
+    init_pg_pool(db_target)
     init_db(db_target)
     app.state.db_path = db_target
     app.state.bg_tasks = set()
@@ -166,6 +168,7 @@ async def lifespan(app: FastAPI):
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
         await app.state.http_client.aclose()
+        close_pg_pools()
 
 
 app = FastAPI(
@@ -274,9 +277,12 @@ def _extract_origin_tuple(url_str: str) -> tuple[str, str, int] | None:
 
 
 def _request_expected_origin(request: Request) -> tuple[str, str, int] | None:
-    """Вычисляет ожидаемый origin текущего запроса (с учётом заголовков reverse-proxy)."""
+    """Вычисляет ожидаемый origin текущего запроса (X-Forwarded-* учитываются только от TRUSTED_PROXIES)."""
+    trusted_proxy = is_trusted_proxy(request)
     forwarded_proto = (
         (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+        if trusted_proxy
+        else ""
     )
     scheme = (
         forwarded_proto
@@ -285,6 +291,8 @@ def _request_expected_origin(request: Request) -> tuple[str, str, int] | None:
     )
     forwarded_host = (
         (request.headers.get("x-forwarded-host") or "").split(",")[0].strip()
+        if trusted_proxy
+        else ""
     )
     host = (
         forwarded_host
@@ -324,6 +332,12 @@ async def csrf_cookie_origin_guard(request: Request, call_next):
                         status_code=403,
                         content={"error_code": "csrf_origin_mismatch", "error": msg, "detail": msg},
                     )
+            elif sec_fetch_site != "same-origin":
+                msg = "Запрос отклонён защитой от CSRF (отсутствуют Origin/Referer)."
+                return JSONResponse(
+                    status_code=403,
+                    content={"error_code": "csrf_origin_mismatch", "error": msg, "detail": msg},
+                )
     return await call_next(request)
 
 

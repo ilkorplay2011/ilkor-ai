@@ -331,6 +331,12 @@ def _normalize_row(
             return None
         return out
 
+    if table_name == "admin_logs":
+        aid = out.get("admin_id")
+        if aid is not None and int(aid) not in valid_user_ids:
+            out["admin_id"] = None
+        return out
+
     return out
 
 
@@ -428,18 +434,17 @@ def migrate_sqlite_to_postgres(
                     cur.execute(insert_sql, values)
                     if cur.rowcount == 1:
                         inserted += 1
+                        # Обновляем множество валидных родительских ID только для реально вставленных строк
+                        if table_name == "users" and clean_row.get("id") is not None:
+                            valid_user_ids.add(int(clean_row["id"]))
+                        elif table_name == "promo_codes" and clean_row.get("id") is not None:
+                            valid_promo_ids.add(int(clean_row["id"]))
+                        elif table_name == "chat_folders" and clean_row.get("id"):
+                            valid_folder_ids.add(str(clean_row["id"]))
+                        elif table_name == "chats" and clean_row.get("id"):
+                            valid_chat_ids.add(str(clean_row["id"]))
                     else:
                         skipped += 1
-
-                    # Обновляем множество валидных родительских ID для следующих таблиц
-                    if table_name == "users" and clean_row.get("id") is not None:
-                        valid_user_ids.add(int(clean_row["id"]))
-                    elif table_name == "promo_codes" and clean_row.get("id") is not None:
-                        valid_promo_ids.add(int(clean_row["id"]))
-                    elif table_name == "chat_folders" and clean_row.get("id"):
-                        valid_folder_ids.add(str(clean_row["id"]))
-                    elif table_name == "chats" and clean_row.get("id"):
-                        valid_chat_ids.add(str(clean_row["id"]))
 
                 stats[table_name] = {
                     "source": len(source_rows),

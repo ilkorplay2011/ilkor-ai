@@ -39,9 +39,11 @@ from backend.db.chats import (
     update_message_attachments,
 )
 from backend.db.core import (
+    close_pg_pools,
     get_connection,
     hash_session_token,
     init_db,
+    init_pg_pool,
 )
 from backend.db.memory import (
     add_memory_fact,
@@ -58,6 +60,7 @@ from backend.db.quotas import (
     get_global_limits,
     list_promo_codes,
     redeem_promo_code,
+    refund_quota,
     update_global_limits,
 )
 from backend.db.users import (
@@ -85,9 +88,11 @@ from backend.db.users import (
 
 __all__ = [
     # core
+    "close_pg_pools",
     "get_connection",
     "hash_session_token",
     "init_db",
+    "init_pg_pool",
     # audit
     "get_admin_logs",
     "log_admin_action",
@@ -121,6 +126,7 @@ __all__ = [
     "get_global_limits",
     "list_promo_codes",
     "redeem_promo_code",
+    "refund_quota",
     "update_global_limits",
     # chats, folders & messages
     "FOLDER_COLOR_PRESETS",

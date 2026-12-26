@@ -19,6 +19,10 @@ from config import (
 )
 
 _OLE2_HEADER = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+MAX_PDF_PAGES = 100
+MAX_PDF_EXTRACTED_CHARS = MAX_EXTRACTED_CHARS_PER_FILE + 2048
+MAX_ZIP_TOTAL_ENTRIES = 500
+MAX_ZIP_NESTED_DOCX_UNCOMPRESSED_BYTES = MAX_DOCX_UNCOMPRESSED_BYTES
 
 _ZIP_TEXT_EXTENSIONS = {
     ".py",
@@ -80,10 +84,17 @@ def _extract_pdf_text(raw: bytes) -> str:
         raise FileParseError(f"Не удалось прочитать PDF-файл: {exc}", status_code=400) from exc
 
     pages: list[str] = []
+    collected_chars = 0
     for idx, page in enumerate(reader.pages, start=1):
+        if idx > MAX_PDF_PAGES:
+            break
         text = (page.extract_text() or "").strip()
         if text:
-            pages.append(f"[Страница {idx}]\n{text}")
+            block = f"[Страница {idx}]\n{text}"
+            pages.append(block)
+            collected_chars += len(block) + 2
+            if collected_chars >= MAX_PDF_EXTRACTED_CHARS:
+                break
     return "\n\n".join(pages)
 
 
@@ -110,16 +121,25 @@ def _read_zip_member_bounded(
     return b"".join(chunks)
 
 
-def _validate_docx_container_safety(raw: bytes) -> None:
-    """Проверяет ZIP-контейнер .docx на отсутствие архивной бомбы перед парсингом XML."""
+def _validate_docx_container_safety(
+    raw: bytes,
+    *,
+    max_uncompressed_bytes: int = MAX_DOCX_UNCOMPRESSED_BYTES,
+) -> int:
+    """Проверяет ZIP-контейнер .docx на отсутствие архивной бомбы и возвращает объём распакованных байт."""
+    if max_uncompressed_bytes <= 0:
+        raise FileParseError(
+            "DOCX-файл превышает допустимый объём распакованных данных.",
+            status_code=413,
+        )
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as zf:
             total_bytes = 0
             for info in zf.infolist():
                 if info.is_dir():
                     continue
-                remaining = MAX_DOCX_UNCOMPRESSED_BYTES - total_bytes
-                if remaining <= 0 or info.file_size > MAX_DOCX_UNCOMPRESSED_BYTES:
+                remaining = max_uncompressed_bytes - total_bytes
+                if remaining <= 0 or info.file_size > max_uncompressed_bytes:
                     raise FileParseError(
                         "DOCX-файл превышает допустимый объём распакованных данных.",
                         status_code=413,
@@ -130,11 +150,12 @@ def _validate_docx_container_safety(raw: bytes) -> None:
                         if not chunk:
                             break
                         total_bytes += len(chunk)
-                        if total_bytes > MAX_DOCX_UNCOMPRESSED_BYTES:
+                        if total_bytes > max_uncompressed_bytes:
                             raise FileParseError(
                                 "DOCX-файл превышает допустимый объём распакованных данных.",
                                 status_code=413,
                             )
+            return total_bytes
     except FileParseError:
         raise
     except zipfile.BadZipFile as exc:
@@ -144,7 +165,12 @@ def _validate_docx_container_safety(raw: bytes) -> None:
         ) from exc
 
 
-def _extract_docx_text(raw: bytes) -> str:
+def _extract_docx_text(
+    raw: bytes,
+    *,
+    max_uncompressed_bytes: int = MAX_DOCX_UNCOMPRESSED_BYTES,
+    usage_out: list[int] | None = None,
+) -> str:
     """Извлекает непустые абзацы и таблицы (в компактном Markdown) из .docx."""
     if not raw:
         raise FileParseError("DOCX-файл пуст.", status_code=400)
@@ -158,7 +184,11 @@ def _extract_docx_text(raw: bytes) -> str:
             "Не удалось прочитать DOCX-файл: файл повреждён или имеет некорректный формат.",
             status_code=400,
         )
-    _validate_docx_container_safety(raw)
+    used_bytes = _validate_docx_container_safety(
+        raw, max_uncompressed_bytes=max_uncompressed_bytes
+    )
+    if usage_out is not None:
+        usage_out.append(used_bytes)
 
     from docx import Document
 
@@ -216,9 +246,16 @@ def _extract_zip_text(archive_name: str, raw: bytes) -> tuple[str, list[str]]:
     sections: list[str] = []
     files_inside: list[str] = []
     total_uncompressed = 0
+    total_nested_docx_uncompressed = 0
 
     with zf:
-        for info in zf.infolist():
+        entries = zf.infolist()
+        if len(entries) > MAX_ZIP_TOTAL_ENTRIES:
+            raise FileParseError(
+                f"ZIP-архив содержит слишком много записей (лимит {MAX_ZIP_TOTAL_ENTRIES}).",
+                status_code=413,
+            )
+        for info in entries:
             if info.is_dir():
                 continue
             if not _is_safe_zip_member(info.filename):
@@ -255,7 +292,16 @@ def _extract_zip_text(archive_name: str, raw: bytes) -> tuple[str, list[str]]:
             elif inner_ext == ".pdf":
                 content = _extract_pdf_text(member_bytes)
             elif inner_ext == ".docx":
-                content = _extract_docx_text(member_bytes)
+                remaining_docx_budget = (
+                    MAX_ZIP_NESTED_DOCX_UNCOMPRESSED_BYTES - total_nested_docx_uncompressed
+                )
+                docx_usage: list[int] = []
+                content = _extract_docx_text(
+                    member_bytes,
+                    max_uncompressed_bytes=remaining_docx_budget,
+                    usage_out=docx_usage,
+                )
+                total_nested_docx_uncompressed += sum(docx_usage)
             else:
                 content = decode_text_bytes(member_bytes)
 

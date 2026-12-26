@@ -37,7 +37,7 @@ from backend.web_search import (
     perform_web_search,
     resolve_target_domains,
 )
-from config import format_current_datetime_ru
+from config import SESSION_COOKIE_NAME, format_current_datetime_ru
 
 
 def parse_sse_events(raw_body: str) -> list[tuple[str, dict]]:
@@ -324,9 +324,13 @@ class IlkorPortalTests(unittest.TestCase):
         res = client.post(
             "/api/auth/register",
             json={"username": username, "password": password},
+            headers={"Origin": "http://testserver"},
         )
         self.assertEqual(res.status_code, 201, res.text)
-        return res.json()
+        data = res.json()
+        self.assertNotIn("token", data)
+        data["token"] = res.cookies.get(SESSION_COOKIE_NAME) or ""
+        return data
 
     def _auth_headers(self, token: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {token}"}
@@ -637,19 +641,21 @@ console.log(JSON.stringify({
             self.assertEqual(admin["user"]["role"], "admin")
 
             # Выход и повторный вход по логину/паролю
-            client.post("/api/auth/logout")
+            client.post("/api/auth/logout", headers={"Origin": "http://testserver"})
             bad_login = client.post(
                 "/api/auth/login",
                 json={"username": "founder", "password": "wrong"},
+                headers={"Origin": "http://testserver"},
             )
             self.assertEqual(bad_login.status_code, 401)
 
             good_login = client.post(
                 "/api/auth/login",
                 json={"username": "founder", "password": "pass1234"},
+                headers={"Origin": "http://testserver"},
             )
             self.assertEqual(good_login.status_code, 200)
-            admin_token = good_login.json()["token"]
+            admin_token = good_login.cookies.get(SESSION_COOKIE_NAME) or ""
 
             # Второй пользователь получает роль user
             bob = self._register(client, "bob")
@@ -3172,12 +3178,12 @@ console.log(JSON.stringify({
             reg_res = client.post(
                 "/api/auth/register",
                 json={"username": "dev_user", "password": "pass1234"},
-                headers={"User-Agent": ua_win},
+                headers={"User-Agent": ua_win, "Origin": "http://testserver"},
             )
             self.assertEqual(reg_res.status_code, 201)
             reg_data = reg_res.json()
             uid = reg_data["user"]["id"]
-            user_token = reg_data["token"]
+            user_token = reg_res.cookies.get(SESSION_COOKIE_NAME) or ""
             self.assertEqual(reg_data["user"]["last_device"], "ПК · Windows · Chrome")
 
             # Запрет самостоятельного бесплатного переключения на Pro или Free через /api/subscription/plan
@@ -3203,7 +3209,7 @@ console.log(JSON.stringify({
             login_res = client.post(
                 "/api/auth/login",
                 json={"username": "dev_user", "password": "pass1234"},
-                headers={"User-Agent": ua_iphone},
+                headers={"User-Agent": ua_iphone, "Origin": "http://testserver"},
             )
             self.assertEqual(login_res.status_code, 200)
             self.assertEqual(login_res.json()["user"]["last_device"], "iPhone · iOS · Safari")
@@ -3315,13 +3321,15 @@ console.log(JSON.stringify({
                     admin_reg = client.post(
                         "/api/auth/register",
                         json={"username": "matrix_admin", "password": "pass1234"},
+                        headers={"Origin": "http://testserver"},
                     )
                     free_reg = client.post(
                         "/api/auth/register",
                         json={"username": "matrix_free", "password": "pass1234"},
+                        headers={"Origin": "http://testserver"},
                     )
-                    admin_h = self._auth_headers(admin_reg.json()["token"])
-                    free_h = self._auth_headers(free_reg.json()["token"])
+                    admin_h = self._auth_headers(admin_reg.cookies.get(SESSION_COOKIE_NAME) or "")
+                    free_h = self._auth_headers(free_reg.cookies.get(SESSION_COOKIE_NAME) or "")
 
                     # /api/models разделяет main (3) и secondary (ilkor-flash-lite, ilkor-vision)
                     models_resp = client.get("/api/models", headers=admin_h)
@@ -3561,15 +3569,17 @@ console.log(JSON.stringify({
                     admin_reg = client.post(
                         "/api/auth/register",
                         json={"username": "vis_admin", "password": "pass1234"},
+                        headers={"Origin": "http://testserver"},
                     )
                     user_reg = client.post(
                         "/api/auth/register",
                         json={"username": "vis_user", "password": "pass1234"},
+                        headers={"Origin": "http://testserver"},
                     )
-                    admin_h = self._auth_headers(admin_reg.json()["token"])
+                    admin_h = self._auth_headers(admin_reg.cookies.get(SESSION_COOKIE_NAME) or "")
                     user_data = user_reg.json()
                     user_id = user_data["user"]["id"]
-                    user_h = self._auth_headers(user_data["token"])
+                    user_h = self._auth_headers(user_reg.cookies.get(SESSION_COOKIE_NAME) or "")
 
                     # 1) /api/files/extract принимает PNG и отклоняет повреждённые байты
                     up_ok = client.post(
@@ -3767,8 +3777,9 @@ console.log(JSON.stringify({
                     reg = client.post(
                         "/api/auth/register",
                         json={"username": "vis_timeout_u", "password": "pass1234"},
+                        headers={"Origin": "http://testserver"},
                     )
-                    headers = self._auth_headers(reg.json()["token"])
+                    headers = self._auth_headers(reg.cookies.get(SESSION_COOKIE_NAME) or "")
                     res = client.post(
                         "/api/chat",
                         json={
@@ -3865,13 +3876,15 @@ console.log(JSON.stringify({
                     admin_reg = client.post(
                         "/api/auth/register",
                         json={"username": "regen_admin", "password": "pass1234"},
+                        headers={"Origin": "http://testserver"},
                     )
                     free_reg = client.post(
                         "/api/auth/register",
                         json={"username": "regen_free", "password": "pass1234"},
+                        headers={"Origin": "http://testserver"},
                     )
-                    admin_h = self._auth_headers(admin_reg.json()["token"])
-                    free_h = self._auth_headers(free_reg.json()["token"])
+                    admin_h = self._auth_headers(admin_reg.cookies.get(SESSION_COOKIE_NAME) or "")
+                    free_h = self._auth_headers(free_reg.cookies.get(SESSION_COOKIE_NAME) or "")
 
                     # 1. Новые названия моделей с версиями в /api/models и /api/admin/overview
                     models_json = client.get("/api/models", headers=admin_h).json()
@@ -4049,20 +4062,23 @@ console.log(JSON.stringify({
                     admin_reg = client.post(
                         "/api/auth/register",
                         json={"username": "quota_admin", "password": "pass1234"},
+                        headers={"Origin": "http://testserver"},
                     )
                     free_reg = client.post(
                         "/api/auth/register",
                         json={"username": "quota_free", "password": "pass1234"},
+                        headers={"Origin": "http://testserver"},
                     )
                     pro_reg = client.post(
                         "/api/auth/register",
                         json={"username": "quota_pro", "password": "pass1234"},
+                        headers={"Origin": "http://testserver"},
                     )
-                    admin_h = self._auth_headers(admin_reg.json()["token"])
+                    admin_h = self._auth_headers(admin_reg.cookies.get(SESSION_COOKIE_NAME) or "")
                     free_uid = free_reg.json()["user"]["id"]
-                    free_h = self._auth_headers(free_reg.json()["token"])
+                    free_h = self._auth_headers(free_reg.cookies.get(SESSION_COOKIE_NAME) or "")
                     pro_uid = pro_reg.json()["user"]["id"]
-                    pro_h = self._auth_headers(pro_reg.json()["token"])
+                    pro_h = self._auth_headers(pro_reg.cookies.get(SESSION_COOKIE_NAME) or "")
 
                     client.patch(
                         f"/api/admin/users/{pro_uid}",
@@ -4305,13 +4321,15 @@ console.log(JSON.stringify({
                     admin_reg = client.post(
                         "/api/auth/register",
                         json={"username": "lite15_admin", "password": "pass1234"},
+                        headers={"Origin": "http://testserver"},
                     )
                     free_reg = client.post(
                         "/api/auth/register",
                         json={"username": "lite15_free", "password": "pass1234"},
+                        headers={"Origin": "http://testserver"},
                     )
-                    admin_h = self._auth_headers(admin_reg.json()["token"])
-                    free_h = self._auth_headers(free_reg.json()["token"])
+                    admin_h = self._auth_headers(admin_reg.cookies.get(SESSION_COOKIE_NAME) or "")
+                    free_h = self._auth_headers(free_reg.cookies.get(SESSION_COOKIE_NAME) or "")
 
                     # 1. /api/models категории main vs secondary, онлайн-доступность ilkor-ai-1.5-flash-lite без утечки бренда
                     models_res = client.get("/api/models", headers=free_h)
@@ -4484,14 +4502,8 @@ console.log(JSON.stringify({
                     # 1. Без авторизации -> 401
                     self.assertEqual(client.get("/api/chats/search?q=docker").status_code, 401)
 
-                    user_a = client.post(
-                        "/api/auth/register",
-                        json={"username": "search_user_a", "password": "pass1234"},
-                    ).json()
-                    user_b = client.post(
-                        "/api/auth/register",
-                        json={"username": "search_user_b", "password": "pass1234"},
-                    ).json()
+                    user_a = self._register(client, "search_user_a")
+                    user_b = self._register(client, "search_user_b")
                     h_a = self._auth_headers(user_a["token"])
                     h_b = self._auth_headers(user_b["token"])
 
@@ -5930,6 +5942,7 @@ console.log(JSON.stringify({
             second_user = self._register(client, "user_two")
             user_h = self._auth_headers(second_user["token"])
 
+            client.cookies.clear()
             dup_reg = client.post(
                 "/api/auth/register",
                 json={"username": "user_two", "password": "pass1234"},
@@ -10793,9 +10806,10 @@ console.log(JSON.stringify({
             pw8 = client.post(
                 "/api/auth/register",
                 json={"username": "pw_len_user", "password": "12345678"},
+                headers={"Origin": "http://testserver"},
             )
             self.assertEqual(pw8.status_code, 201)
-            user_token = pw8.json()["token"]
+            user_token = pw8.cookies.get(SESSION_COOKIE_NAME) or ""
             user_headers = self._auth_headers(user_token)
 
             # 2. Эндпоинты extensions.py закрыты авторизацией (401 без сессии)
@@ -10870,14 +10884,17 @@ console.log(JSON.stringify({
                 r1 = client.post(
                     "/api/auth/register",
                     json={"username": "rl_reg_1", "password": "password123"},
+                    headers={"Origin": "http://testserver"},
                 )
                 r2 = client.post(
                     "/api/auth/register",
                     json={"username": "rl_reg_2", "password": "password123"},
+                    headers={"Origin": "http://testserver"},
                 )
                 r3 = client.post(
                     "/api/auth/register",
                     json={"username": "rl_reg_3", "password": "password123"},
+                    headers={"Origin": "http://testserver"},
                 )
                 self.assertEqual(r1.status_code, 201)
                 self.assertEqual(r2.status_code, 201)

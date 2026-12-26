@@ -1486,6 +1486,7 @@ def get_chat_history_for_llm(
     user_id: int | None = None,
 ) -> list[dict]:
     """Возвращает изолированную историю сообщений ТОЛЬКО указанного чата для LLM с учётом бюджета контекста."""
+    fetch_limit = max(int(MAX_LLM_HISTORY_MESSAGES) * 3, 60)
     conn = _connect(db_path)
     try:
         if user_id is not None:
@@ -1495,9 +1496,10 @@ def get_chat_history_for_llm(
                 FROM messages m
                 JOIN chats c ON c.id = m.chat_id
                 WHERE m.chat_id = ? AND c.user_id = ?
-                ORDER BY m.id ASC;
+                ORDER BY m.id DESC
+                LIMIT ?;
                 """,
-                (chat_id, user_id),
+                (chat_id, user_id, fetch_limit),
             ).fetchall()
         else:
             rows = conn.execute(
@@ -1505,10 +1507,12 @@ def get_chat_history_for_llm(
                 SELECT role, content, attachments, error
                 FROM messages
                 WHERE chat_id = ?
-                ORDER BY id ASC;
+                ORDER BY id DESC
+                LIMIT ?;
                 """,
-                (chat_id,),
+                (chat_id, fetch_limit),
             ).fetchall()
+        rows = list(reversed(rows))
 
         last_user_row_idx = -1
         for idx in range(len(rows) - 1, -1, -1):

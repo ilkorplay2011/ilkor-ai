@@ -13,12 +13,17 @@ from config import ACTIVE_MODEL_IDS, SESSION_TTL_DAYS, resolve_model_id
 from backend.db.core import (
     _UNSET,
     _connect,
+    _for_update_clause,
     _immediate_tx,
     _parse_iso_utc,
+    _pg_advisory_xact_lock,
     _utc_now,
     _utc_now_iso,
     hash_session_token,
 )
+
+_PG_LOCK_USER_REGISTRATION = 710_001
+_PG_LOCK_ADMIN_ROLE = 710_002
 from backend.db.quotas import (
     _is_subscription_expired,
     _read_all_users_model_usage,
@@ -113,6 +118,7 @@ def create_user(
     conn = _connect(db_path)
     try:
         conn.execute("BEGIN IMMEDIATE;")
+        _pg_advisory_xact_lock(conn, _PG_LOCK_USER_REGISTRATION)
         existing = conn.execute(
             "SELECT 1 FROM users WHERE username_lower = ?;",
             (lower_name,),
@@ -125,16 +131,20 @@ def create_user(
         is_first = int(count_row["cnt"]) == 0
         role = "admin" if is_first else "user"
 
-        cursor = conn.execute(
-            """
-            INSERT INTO users (
-                username, username_lower, password_hash, role, plan, daily_count,
-                created_at, last_active_at, last_device
+        try:
+            cursor = conn.execute(
+                """
+                INSERT INTO users (
+                    username, username_lower, password_hash, role, plan, daily_count,
+                    created_at, last_active_at, last_device
+                )
+                VALUES (?, ?, ?, ?, 'free', 0, ?, ?, ?);
+                """,
+                (clean_name, lower_name, password_hash, role, now, now, clean_device),
             )
-            VALUES (?, ?, ?, ?, 'free', 0, ?, ?, ?);
-            """,
-            (clean_name, lower_name, password_hash, role, now, now, clean_device),
-        )
+        except sqlite3.IntegrityError as exc:
+            conn.rollback()
+            raise ValueError("username_taken") from exc
         user_id = int(cursor.lastrowid)
 
         # Первый админ забирает старые чаты без владельца (после миграции с Этапа 1)
@@ -276,7 +286,11 @@ def update_user_role(
     conn = _connect(db_path)
     try:
         conn.execute("BEGIN IMMEDIATE;")
-        target = conn.execute("SELECT * FROM users WHERE id = ?;", (user_id,)).fetchone()
+        _pg_advisory_xact_lock(conn, _PG_LOCK_ADMIN_ROLE)
+        target = conn.execute(
+            f"SELECT * FROM users WHERE id = ?{_for_update_clause(conn)};",
+            (user_id,),
+        ).fetchone()
         if target is None:
             conn.rollback()
             return None
@@ -611,7 +625,12 @@ def admin_update_user(
     conn = _connect(db_path)
     try:
         conn.execute("BEGIN IMMEDIATE;")
-        target = conn.execute("SELECT * FROM users WHERE id = ?;", (user_id,)).fetchone()
+        if role is not _UNSET or is_blocked is not _UNSET:
+            _pg_advisory_xact_lock(conn, _PG_LOCK_ADMIN_ROLE)
+        target = conn.execute(
+            f"SELECT * FROM users WHERE id = ?{_for_update_clause(conn)};",
+            (user_id,),
+        ).fetchone()
         if target is None:
             conn.rollback()
             return None

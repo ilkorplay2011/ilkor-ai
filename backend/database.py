@@ -72,9 +72,11 @@ from backend.db.core import (
     _table_columns,
     _utc_now,
     _utc_now_iso,
+    close_pg_pools,
     get_connection,
     hash_session_token,
     init_db,
+    init_pg_pool,
 )
 from backend.db.memory import (
     add_memory_fact,
@@ -106,6 +108,7 @@ from backend.db.quotas import (
     get_global_limits,
     list_promo_codes,
     redeem_promo_code,
+    refund_quota,
     update_global_limits,
 )
 from backend.db.users import (

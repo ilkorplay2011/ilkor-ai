@@ -9,8 +9,9 @@ from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 import config
 from backend.auth import get_current_user, get_optional_user
@@ -32,6 +33,7 @@ from backend.database import (
     list_memory_facts,
     peek_regeneration_target,
     prepare_chat_for_regeneration,
+    refund_quota,
     rename_chat,
     trim_dialog_history_for_llm,
     update_message_attachments,
@@ -102,6 +104,7 @@ router = APIRouter(prefix="/api", tags=["chat"])
 
 SSE_HEARTBEAT_INTERVAL_SECONDS = 3.0
 SSE_KEEPALIVE_COMMENT = ": ping\n\n"
+CHAT_GENERATION_DEADLINE_SECONDS = 300.0
 _HB_END = object()
 _HB_ERR = object()
 
@@ -157,59 +160,95 @@ async def _stream_with_sse_heartbeat(
                 pass
 
 
+MAX_CHAT_REQUEST_BODY_BYTES = 20 * 1024 * 1024  # 20 МБ на JSON-тело запроса /api/chat
+
+
 class ChatMessage(BaseModel):
     """Одно сообщение в истории диалога."""
 
     role: Literal["system", "user", "assistant"]
-    content: str
+    content: str = Field(..., max_length=120_000)
 
 
 class AttachmentPayload(BaseModel):
     """Извлечённый текстовый контекст прикреплённого файла или изображения."""
 
-    filename: str
-    extension: str = ""
+    filename: str = Field(..., max_length=512)
+    extension: str = Field("", max_length=32)
     size_bytes: int = 0
     char_count: int | None = None
     truncated: bool = False
-    files_inside: list[str] = Field(default_factory=list)
-    extracted_text: str = ""
+    files_inside: list[str] = Field(default_factory=list, max_length=100)
+    extracted_text: str = Field("", max_length=100_000)
     is_image: bool = False
-    mime_type: str = ""
-    image_base64: str = ""
+    mime_type: str = Field("", max_length=128)
+    image_base64: str = Field("", max_length=15_000_000)
 
 
 class ImagePayload(BaseModel):
     """Прикреплённое изображение в base64 для модуля зрения ilkor-vision."""
 
-    filename: str = "image.png"
-    mime_type: str = ""
-    image_base64: str = ""
-    data_base64: str = ""
-    base64: str = ""
+    filename: str = Field("image.png", max_length=512)
+    mime_type: str = Field("", max_length=128)
+    image_base64: str = Field("", max_length=15_000_000)
+    data_base64: str = Field("", max_length=15_000_000)
+    base64: str = Field("", max_length=15_000_000)
 
 
 class ChatRequest(BaseModel):
     """Запрос на генерацию ответа с авто-роутингом, поиском, зрением, файлами и памятью."""
 
-    chat_id: str | None = None
-    message: str | None = None
-    messages: list[ChatMessage] | None = None
+    chat_id: str | None = Field(default=None, max_length=128)
+    message: str | None = Field(default=None, max_length=120_000)
+    messages: list[ChatMessage] | None = Field(default=None, max_length=200)
     mode: Literal["auto", "manual"] = "auto"
-    model: str | None = None
+    model: str | None = Field(default=None, max_length=128)
     search_mode: Literal["off", "web", "targeted"] = "off"
     web_search: bool = False
-    search_query: str | None = None
-    search_presets: list[str] = Field(default_factory=list)
-    search_domains: list[str] = Field(default_factory=list)
-    attachments: list[AttachmentPayload] = Field(default_factory=list)
-    images: list[ImagePayload] = Field(default_factory=list)
+    search_query: str | None = Field(default=None, max_length=2_000)
+    search_presets: list[str] = Field(default_factory=list, max_length=20)
+    search_domains: list[str] = Field(default_factory=list, max_length=20)
+    attachments: list[AttachmentPayload] = Field(default_factory=list, max_length=20)
+    images: list[ImagePayload] = Field(default_factory=list, max_length=10)
     incognito: bool = False
     think: bool | None = None
     enable_thinking: bool | None = None
-    thinking_level: str | None = None
+    thinking_level: str | None = Field(default=None, max_length=32)
     regenerate: bool = False
     regenerate_message_id: int | None = None
+
+
+async def _parse_chat_request_bounded(request: Request) -> ChatRequest:
+    """Потоково читает JSON-тело /api/chat с жёстким лимитом размера до json.loads."""
+    raw_cl = (request.headers.get("content-length") or "").strip()
+    if raw_cl.isdigit() and int(raw_cl) > MAX_CHAT_REQUEST_BODY_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Размер запроса к чату превышает допустимый лимит (20 МБ).",
+        )
+
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        total += len(chunk)
+        if total > MAX_CHAT_REQUEST_BODY_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="Размер запроса к чату превышает допустимый лимит (20 МБ).",
+            )
+        chunks.append(chunk)
+
+    try:
+        raw_obj = json.loads(b"".join(chunks).decode("utf-8"))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid JSON payload: {exc}") from exc
+
+    try:
+        return ChatRequest.model_validate(raw_obj)
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
 
 
 def _format_attachments_for_prompt(attachments: list[dict]) -> str:
@@ -437,8 +476,8 @@ async def list_models(
 
 @router.post("/chat")
 async def chat_stream(
-    payload: ChatRequest,
     request: Request,
+    payload: ChatRequest = Depends(_parse_chat_request_bounded),
     user: dict = Depends(get_current_user),
 ) -> StreamingResponse:
     """Потоковый эндпоинт чата: валидация модели и прав, списание квоты модели, память, RAG и SSE."""
@@ -829,8 +868,33 @@ async def chat_stream(
         allow_cjk_output = should_allow_cjk(latest_user_text)
         fallback_attempted = False
         done_emitted = False
+        first_token_emitted = False
+        quota_refunded = False
         ollama_sem = get_ollama_semaphore(request.app)
         acquired_ollama_sem = False
+
+        async def _maybe_refund_quota(reason: str, *, schedule_bg: bool = False) -> None:
+            nonlocal quota_refunded
+            if quota_refunded or first_token_emitted:
+                return
+            quota_refunded = True
+            if schedule_bg:
+                _schedule_bg_task(
+                    request.app,
+                    asyncio.to_thread(refund_quota, user["id"], selected_model, db_path),
+                )
+                return
+            try:
+                await asyncio.shield(
+                    asyncio.to_thread(refund_quota, user["id"], selected_model, db_path)
+                )
+            except (asyncio.CancelledError, GeneratorExit):
+                _schedule_bg_task(
+                    request.app,
+                    asyncio.to_thread(refund_quota, user["id"], selected_model, db_path),
+                )
+            except Exception as ref_exc:
+                logger.warning("Не удалось вернуть квоту (%s): %s", reason, ref_exc)
 
         def _build_done_payload(
             *,
@@ -1011,17 +1075,41 @@ async def chat_stream(
                     },
                 )
 
-            acquire_task = asyncio.create_task(ollama_sem.acquire())
-            try:
-                while not acquire_task.done():
-                    try:
-                        await asyncio.wait_for(
-                            asyncio.shield(acquire_task),
-                            timeout=SSE_HEARTBEAT_INTERVAL_SECONDS,
-                        )
-                    except TimeoutError:
-                        if await request.is_disconnected():
-                            was_cancelled = True
+            async def _acquire_ollama_slot():
+                nonlocal acquired_ollama_sem, was_cancelled
+                if acquired_ollama_sem:
+                    return
+                acquire_task = asyncio.create_task(ollama_sem.acquire())
+                try:
+                    while not acquire_task.done():
+                        try:
+                            await asyncio.wait_for(
+                                asyncio.shield(acquire_task),
+                                timeout=SSE_HEARTBEAT_INTERVAL_SECONDS,
+                            )
+                        except TimeoutError:
+                            if await request.is_disconnected():
+                                was_cancelled = True
+                                acquire_task.cancel()
+                                try:
+                                    await acquire_task
+                                except asyncio.CancelledError:
+                                    pass
+                                else:
+                                    ollama_sem.release()
+                                return
+                            yield SSE_KEEPALIVE_COMMENT
+                    await acquire_task
+                    acquired_ollama_sem = True
+                except BaseException:
+                    if not acquired_ollama_sem:
+                        if (
+                            acquire_task.done()
+                            and not acquire_task.cancelled()
+                            and acquire_task.exception() is None
+                        ):
+                            ollama_sem.release()
+                        elif not acquire_task.done():
                             acquire_task.cancel()
                             try:
                                 await acquire_task
@@ -1029,27 +1117,13 @@ async def chat_stream(
                                 pass
                             else:
                                 ollama_sem.release()
-                            return
-                        yield SSE_KEEPALIVE_COMMENT
-                await acquire_task
-                acquired_ollama_sem = True
-            except BaseException:
-                if not acquired_ollama_sem:
-                    if (
-                        acquire_task.done()
-                        and not acquire_task.cancelled()
-                        and acquire_task.exception() is None
-                    ):
-                        ollama_sem.release()
-                    elif not acquire_task.done():
-                        acquire_task.cancel()
-                        try:
-                            await acquire_task
-                        except asyncio.CancelledError:
-                            pass
-                        else:
-                            ollama_sem.release()
-                raise
+                    raise
+
+            def _release_ollama_slot() -> None:
+                nonlocal acquired_ollama_sem
+                if acquired_ollama_sem:
+                    acquired_ollama_sem = False
+                    ollama_sem.release()
 
             image_analysis_block = ""
             vision_failed = False
@@ -1069,6 +1143,10 @@ async def chat_stream(
                     },
                 )
                 if use_vision_pipeline:
+                    async for hb in _acquire_ollama_slot():
+                        yield hb
+                    if was_cancelled:
+                        return
                     vision_task = asyncio.create_task(
                         analyze_images_batch(
                             client,
@@ -1126,6 +1204,8 @@ async def chat_stream(
                     finally:
                         if not vision_task.done():
                             vision_task.cancel()
+                        await asyncio.gather(vision_task, return_exceptions=True)
+                        _release_ollama_slot()
 
             search_query_used: str | None = None
             if search_was_enabled:
@@ -1369,197 +1449,206 @@ async def chat_stream(
                 {"stage": "generating", "level": "info", "message": gen_status},
             )
 
-            async for kind, item in _stream_with_sse_heartbeat(
-                stream_chat_completion(
-                    client,
-                    selected_model,
-                    ollama_messages,
-                    think=effective_thinking,
-                    thinking_level=effective_thinking_level,
-                    allow_cjk=allow_cjk_output,
-                    is_trivial=trivial_user_message,
-                ),
-                is_disconnected=request.is_disconnected,
-            ):
-                if kind == "ping":
-                    yield str(item)
-                    continue
-                chunk = item
-                if await request.is_disconnected():
-                    logger.info("Клиент отключился, генерация прервана.")
-                    was_cancelled = True
-                    break
+            async for hb in _acquire_ollama_slot():
+                yield hb
+            if was_cancelled:
+                return
 
-                if chunk["type"] == "token":
-                    raw_thinking = str(chunk.get("thinking") or "") if effective_thinking else ""
-                    raw_content = str(chunk.get("content") or "")
-
-                    if not allow_cjk_output:
-                        if raw_thinking and contains_cjk(raw_thinking):
-                            raw_thinking = sanitize_unexpected_cjk(raw_thinking, allow_cjk=False)
-                            cjk_sanitized_warned = True
-                        if raw_content and contains_cjk(raw_content):
-                            raw_content = sanitize_unexpected_cjk(raw_content, allow_cjk=False)
-                            cjk_sanitized_warned = True
-
-                    if raw_thinking:
-                        thinking_chunks.append(raw_thinking)
-                        yield format_sse("thinking", {"content": raw_thinking})
-
-                    if raw_content:
-                        answer_chunks.append(raw_content)
-                        yield format_sse("token", {"content": raw_content})
-                elif chunk["type"] == "done":
-                    if cjk_sanitized_warned:
-                        logger.warning(
-                            "Обнаружены и удалены случайные CJK-символы из ответа модели %s",
-                            selected_model,
-                        )
-                    has_real_thinking = bool(
-                        effective_thinking and "".join(thinking_chunks).strip()
-                    )
-                    thinking_truncated = bool(chunk.get("thinking_truncated")) and has_real_thinking
-                    if thinking_truncated:
-                        note_delta = f"\n\n{THINKING_DEPTH_LIMIT_NOTE}"
-                        thinking_chunks.append(note_delta)
-                        yield format_sse("thinking", {"content": note_delta})
-
-                    full_thinking = sanitize_unexpected_cjk(
-                        "".join(thinking_chunks).strip() if has_real_thinking else "",
+            async with asyncio.timeout(CHAT_GENERATION_DEADLINE_SECONDS):
+                async for kind, item in _stream_with_sse_heartbeat(
+                    stream_chat_completion(
+                        client,
+                        selected_model,
+                        ollama_messages,
+                        think=effective_thinking,
+                        thinking_level=effective_thinking_level,
                         allow_cjk=allow_cjk_output,
-                        collapse_spaces=True,
-                    )
-                    raw_answer_joined = strip_think_tags("".join(answer_chunks))
-                    if not effective_thinking:
-                        raw_answer_joined = strip_untagged_monologue_prefix(raw_answer_joined)
-                    clean_answer = sanitize_unexpected_cjk(
-                        raw_answer_joined,
-                        allow_cjk=allow_cjk_output,
-                        collapse_spaces=False,
-                    )
-                    done_reason = chunk.get("done_reason")
-                    stream_interrupted = bool(
-                        chunk.get("interrupted") or done_reason == "interrupted"
-                    )
+                        is_trivial=trivial_user_message,
+                    ),
+                    is_disconnected=request.is_disconnected,
+                ):
+                    if kind == "ping":
+                        yield str(item)
+                        continue
+                    chunk = item
+                    if await request.is_disconnected():
+                        logger.info("Клиент отключился, генерация прервана.")
+                        was_cancelled = True
+                        break
 
-                    # Если поток оборвался во время мыслей до начала ответа или модель потратила бюджет на thinking,
-                    # автоматически выполняем один быстрый дозапрос финального ответа с think=False.
-                    need_fallback = bool(
-                        effective_thinking
-                        and not was_cancelled
-                        and not fallback_attempted
-                        and not clean_answer.strip()
-                        and (
-                            full_thinking
-                            or thinking_truncated
-                            or stream_interrupted
-                            or chunk.get("thinking_unclosed")
-                            or done_reason == "length"
-                        )
-                    )
-                    if need_fallback:
-                        logger.info(
-                            "Запускаю авто-фоллбэк think=False для %s (done_reason=%s, interrupted=%s, thinking_chars=%d)",
-                            selected_model,
-                            done_reason,
-                            stream_interrupted,
-                            len(full_thinking),
-                        )
-                        fb_state: dict = {}
-                        async for fb_sse in _iter_no_think_fallback(full_thinking, fb_state):
-                            yield fb_sse
-                        fb_clean = str(fb_state.get("clean_answer") or "")
-                        if fb_clean.strip():
-                            clean_answer = fb_clean
-                            done_reason = fb_state.get("done_reason") or "stop"
-                            stream_interrupted = False
+                    if chunk["type"] == "token":
+                        raw_thinking = str(chunk.get("thinking") or "") if effective_thinking else ""
+                        raw_content = str(chunk.get("content") or "")
 
-                    thinking_interrupted = bool(
-                        effective_thinking
-                        and full_thinking
-                        and not clean_answer.strip()
-                        and (
-                            chunk.get("thinking_unclosed")
-                            or done_reason in ("length", "interrupted")
-                            or thinking_truncated
-                            or not answer_chunks
-                        )
-                    )
-                    stored_text = (
-                        f"<think>\n{full_thinking}\n</think>\n\n{clean_answer}".strip()
-                        if full_thinking
-                        else clean_answer
-                    )
+                        if not allow_cjk_output:
+                            if raw_thinking and contains_cjk(raw_thinking):
+                                raw_thinking = sanitize_unexpected_cjk(raw_thinking, allow_cjk=False)
+                                cjk_sanitized_warned = True
+                            if raw_content and contains_cjk(raw_content):
+                                raw_content = sanitize_unexpected_cjk(raw_content, allow_cjk=False)
+                                cjk_sanitized_warned = True
 
-                    saved_msg_id: int | None = None
-                    saved_variants: list[dict] | None = None
-                    saved_active_idx: int | None = None
-                    if active_chat_id is not None:
-                        restore_done_only = bool(regen_prior_variants and not stored_text.strip())
-                        saved = await asyncio.to_thread(
-                            lambda: add_message(
-                                active_chat_id,
-                                "assistant",
-                                stored_text,
-                                model_meta,
-                                client_sources_items,
-                                None,
-                                None,
-                                anonymized_system_prompt,
-                                db_path,
-                                ignore_missing_chat=True,
-                                prior_variants=regen_prior_variants,
-                                restore_prior_only=restore_done_only,
+                        if raw_thinking:
+                            first_token_emitted = True
+                            thinking_chunks.append(raw_thinking)
+                            yield format_sse("thinking", {"content": raw_thinking})
+
+                        if raw_content:
+                            first_token_emitted = True
+                            answer_chunks.append(raw_content)
+                            yield format_sse("token", {"content": raw_content})
+                    elif chunk["type"] == "done":
+                        if cjk_sanitized_warned:
+                            logger.warning(
+                                "Обнаружены и удалены случайные CJK-символы из ответа модели %s",
+                                selected_model,
+                            )
+                        has_real_thinking = bool(
+                            effective_thinking and "".join(thinking_chunks).strip()
+                        )
+                        thinking_truncated = bool(chunk.get("thinking_truncated")) and has_real_thinking
+                        if thinking_truncated:
+                            note_delta = f"\n\n{THINKING_DEPTH_LIMIT_NOTE}"
+                            thinking_chunks.append(note_delta)
+                            yield format_sse("thinking", {"content": note_delta})
+
+                        full_thinking = sanitize_unexpected_cjk(
+                            "".join(thinking_chunks).strip() if has_real_thinking else "",
+                            allow_cjk=allow_cjk_output,
+                            collapse_spaces=True,
+                        )
+                        raw_answer_joined = strip_think_tags("".join(answer_chunks))
+                        if not effective_thinking:
+                            raw_answer_joined = strip_untagged_monologue_prefix(raw_answer_joined)
+                        clean_answer = sanitize_unexpected_cjk(
+                            raw_answer_joined,
+                            allow_cjk=allow_cjk_output,
+                            collapse_spaces=False,
+                        )
+                        done_reason = chunk.get("done_reason")
+                        stream_interrupted = bool(
+                            chunk.get("interrupted") or done_reason == "interrupted"
+                        )
+
+                        # Если поток оборвался во время мыслей до начала ответа или модель потратила бюджет на thinking,
+                        # автоматически выполняем один быстрый дозапрос финального ответа с think=False.
+                        need_fallback = bool(
+                            effective_thinking
+                            and not was_cancelled
+                            and not fallback_attempted
+                            and not clean_answer.strip()
+                            and (
+                                full_thinking
+                                or thinking_truncated
+                                or stream_interrupted
+                                or chunk.get("thinking_unclosed")
+                                or done_reason == "length"
                             )
                         )
-                        if saved is not None:
-                            saved_msg_id = saved["id"]
-                            saved_variants = saved.get("variants")
-                            saved_active_idx = saved.get("active_variant_index")
-                        saved_assistant_msg = True
+                        if need_fallback:
+                            logger.info(
+                                "Запускаю авто-фоллбэк think=False для %s (done_reason=%s, interrupted=%s, thinking_chars=%d)",
+                                selected_model,
+                                done_reason,
+                                stream_interrupted,
+                                len(full_thinking),
+                            )
+                            fb_state: dict = {}
+                            async for fb_sse in _iter_no_think_fallback(full_thinking, fb_state):
+                                yield fb_sse
+                            fb_clean = str(fb_state.get("clean_answer") or "")
+                            if fb_clean.strip():
+                                clean_answer = fb_clean
+                                done_reason = fb_state.get("done_reason") or "stop"
+                                stream_interrupted = False
 
-                    done_emitted = True
-                    yield format_sse(
-                        "done",
-                        _build_done_payload(
-                            message_id=saved_msg_id,
-                            variants_val=saved_variants,
-                            active_variant_index_val=saved_active_idx,
-                            thinking_truncated_val=thinking_truncated,
-                            has_thinking_val=bool(full_thinking),
-                            done_reason_val=done_reason,
-                            interrupted_val=stream_interrupted,
-                            thinking_interrupted_val=thinking_interrupted,
-                            eval_count_val=chunk.get("eval_count"),
-                            total_duration_ms_val=chunk.get("total_duration_ms"),
-                        ),
-                    )
+                        thinking_interrupted = bool(
+                            effective_thinking
+                            and full_thinking
+                            and not clean_answer.strip()
+                            and (
+                                chunk.get("thinking_unclosed")
+                                or done_reason in ("length", "interrupted")
+                                or thinking_truncated
+                                or not answer_chunks
+                            )
+                        )
+                        stored_text = (
+                            f"<think>\n{full_thinking}\n</think>\n\n{clean_answer}".strip()
+                            if full_thinking
+                            else clean_answer
+                        )
 
-                    # Фоновое выборочное извлечение важных фактов в глобальную память (не в инкогнито)
-                    if (
-                        not is_incognito
-                        and clean_answer.strip()
-                        and not was_cancelled
-                        and not is_likely_noise(latest_user_text)
-                    ):
-                        _schedule_bg_task(
-                            request.app,
-                            extract_and_store_memory(
-                                client,
-                                user["id"],
-                                latest_user_text,
-                                clean_answer,
-                                active_chat_id,
-                                db_path,
-                                force_manual=False,
-                                semaphore=get_memory_extract_semaphore(request.app),
+                        saved_msg_id: int | None = None
+                        saved_variants: list[dict] | None = None
+                        saved_active_idx: int | None = None
+                        if active_chat_id is not None:
+                            restore_done_only = bool(regen_prior_variants and not stored_text.strip())
+                            saved = await asyncio.to_thread(
+                                lambda: add_message(
+                                    active_chat_id,
+                                    "assistant",
+                                    stored_text,
+                                    model_meta,
+                                    client_sources_items,
+                                    None,
+                                    None,
+                                    anonymized_system_prompt,
+                                    db_path,
+                                    ignore_missing_chat=True,
+                                    prior_variants=regen_prior_variants,
+                                    restore_prior_only=restore_done_only,
+                                )
+                            )
+                            if saved is not None:
+                                saved_msg_id = saved["id"]
+                                saved_variants = saved.get("variants")
+                                saved_active_idx = saved.get("active_variant_index")
+                            saved_assistant_msg = True
+
+                        done_emitted = True
+                        yield format_sse(
+                            "done",
+                            _build_done_payload(
+                                message_id=saved_msg_id,
+                                variants_val=saved_variants,
+                                active_variant_index_val=saved_active_idx,
+                                thinking_truncated_val=thinking_truncated,
+                                has_thinking_val=bool(full_thinking),
+                                done_reason_val=done_reason,
+                                interrupted_val=stream_interrupted,
+                                thinking_interrupted_val=thinking_interrupted,
+                                eval_count_val=chunk.get("eval_count"),
+                                total_duration_ms_val=chunk.get("total_duration_ms"),
                             ),
                         )
+
+                        # Фоновое выборочное извлечение важных фактов в глобальную память (не в инкогнито)
+                        if (
+                            not is_incognito
+                            and clean_answer.strip()
+                            and not was_cancelled
+                            and not is_likely_noise(latest_user_text)
+                        ):
+                            _schedule_bg_task(
+                                request.app,
+                                extract_and_store_memory(
+                                    client,
+                                    user["id"],
+                                    latest_user_text,
+                                    clean_answer,
+                                    active_chat_id,
+                                    db_path,
+                                    force_manual=False,
+                                    semaphore=get_memory_extract_semaphore(request.app),
+                                ),
+                            )
         except (asyncio.CancelledError, GeneratorExit):
             logger.debug("Поток генерации тихо завершён при закрытии соединения или остановке сервера.")
             was_cancelled = True
             was_hard_abort = True
         except OllamaConnectionError:
+            await _maybe_refund_quota("ollama_unreachable")
             error_message = (
                 f"Не удалось подключиться к Ollama ({OLLAMA_BASE_URL}). "
                 "Убедитесь, что Ollama запущена."
@@ -1580,6 +1669,7 @@ async def chat_stream(
                     ),
                 )
         except OllamaModelNotFoundError as exc:
+            await _maybe_refund_quota("model_not_found")
             error_message = (
                 f"Модель «{exc.model}» не найдена в Ollama. "
                 "Проверьте список командой `ollama list`."
@@ -1600,6 +1690,7 @@ async def chat_stream(
                     ),
                 )
         except OllamaAPIError as exc:
+            await _maybe_refund_quota("ollama_error")
             error_message = str(exc)
             yield format_sse(
                 "error",
@@ -1617,11 +1708,13 @@ async def chat_stream(
                     ),
                 )
         except (
+            TimeoutError,
             httpx.ReadTimeout,
             httpx.RemoteProtocolError,
             httpx.TimeoutException,
             httpx.TransportError,
         ) as exc:
+            await _maybe_refund_quota("stream_timeout_or_transport")
             logger.warning(
                 "Сетевой обрыв или таймаут во время SSE-стриминга (%s): %s",
                 type(exc).__name__,
@@ -1708,6 +1801,7 @@ async def chat_stream(
                     ),
                 )
         except Exception as exc:
+            await _maybe_refund_quota("internal_error")
             logger.exception("Непредвиденная ошибка при стриминге ответа: %s", exc)
             error_message = "Внутренняя ошибка сервера при обработке запроса."
             yield format_sse(
@@ -1726,6 +1820,11 @@ async def chat_stream(
                     ),
                 )
         finally:
+            if (was_cancelled or error_message) and not first_token_emitted and not quota_refunded:
+                await _maybe_refund_quota(
+                    "cancelled_before_first_token",
+                    schedule_bg=was_hard_abort,
+                )
             if active_chat_id is not None and not saved_assistant_msg:
                 allow_cjk_final = should_allow_cjk(latest_user_text)
                 full_thinking = sanitize_unexpected_cjk(
@@ -1748,19 +1847,23 @@ async def chat_stream(
                     final_text = "_Генерация остановлена пользователем._"
                 try:
                     if was_hard_abort:
-                        add_message(
-                            active_chat_id,
-                            "assistant",
-                            final_text,
-                            model_meta,
-                            client_sources_items,
-                            error_message,
-                            None,
-                            anonymized_system_prompt,
-                            db_path,
-                            ignore_missing_chat=True,
-                            prior_variants=regen_prior_variants,
-                            restore_prior_only=restore_only,
+                        _schedule_bg_task(
+                            request.app,
+                            asyncio.to_thread(
+                                add_message,
+                                active_chat_id,
+                                "assistant",
+                                final_text,
+                                model_meta,
+                                client_sources_items,
+                                error_message,
+                                None,
+                                anonymized_system_prompt,
+                                db_path,
+                                ignore_missing_chat=True,
+                                prior_variants=regen_prior_variants,
+                                restore_prior_only=restore_only,
+                            ),
                         )
                     else:
                         await asyncio.shield(
@@ -1786,6 +1889,7 @@ async def chat_stream(
                 except Exception as db_exc:
                     logger.exception("Ошибка сохранения ответа в SQLite: %s", db_exc)
             if acquired_ollama_sem:
+                acquired_ollama_sem = False
                 ollama_sem.release()
             request.app.state.active_generations = max(
                 0, getattr(request.app.state, "active_generations", 1) - 1

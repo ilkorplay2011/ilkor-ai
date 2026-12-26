@@ -22,6 +22,7 @@ from config import (
 from backend.db.core import (
     _UNSET,
     _connect,
+    _for_update_clause,
     _immediate_tx,
     _parse_iso_utc,
     _utc_now,
@@ -576,7 +577,10 @@ def check_and_consume_quota(
     conn = _connect(db_path)
     try:
         conn.execute("BEGIN IMMEDIATE;")
-        row = conn.execute("SELECT * FROM users WHERE id = ?;", (user_id,)).fetchone()
+        row = conn.execute(
+            f"SELECT * FROM users WHERE id = ?{_for_update_clause(conn)};",
+            (user_id,),
+        ).fetchone()
         if row is None:
             conn.rollback()
             raise ValueError("user_not_found")
@@ -594,23 +598,55 @@ def check_and_consume_quota(
         )
         m_quota = quota_preview["models"][target_model]
 
-        if not m_quota["unlimited"] and m_quota["limit"] is not None and m_quota["used"] >= m_quota["limit"]:
+        if m_quota["unlimited"]:
             conn.execute(
-                "UPDATE users SET last_active_at = ? WHERE id = ?;",
-                (now_iso, user_id),
+                """
+                INSERT INTO user_model_daily_usage (user_id, model_id, usage_date, request_count, updated_at)
+                VALUES (?, ?, ?, 1, ?)
+                ON CONFLICT(user_id, model_id, usage_date)
+                DO UPDATE SET
+                    request_count = user_model_daily_usage.request_count + 1,
+                    updated_at = excluded.updated_at;
+                """,
+                (user_id, target_model, today_str, now_iso),
             )
-            conn.commit()
-            return False, quota_preview
+        else:
+            limit_val = int(m_quota["limit"] or 0)
+            if limit_val <= 0 or m_quota["used"] >= limit_val:
+                conn.execute(
+                    "UPDATE users SET last_active_at = ? WHERE id = ?;",
+                    (now_iso, user_id),
+                )
+                conn.commit()
+                return False, quota_preview
 
-        conn.execute(
-            """
-            INSERT INTO user_model_daily_usage (user_id, model_id, usage_date, request_count, updated_at)
-            VALUES (?, ?, ?, 1, ?)
-            ON CONFLICT(user_id, model_id, usage_date)
-            DO UPDATE SET request_count = user_model_daily_usage.request_count + 1, updated_at = excluded.updated_at;
-            """,
-            (user_id, target_model, today_str, now_iso),
-        )
+            consume_cur = conn.execute(
+                """
+                INSERT INTO user_model_daily_usage (user_id, model_id, usage_date, request_count, updated_at)
+                VALUES (?, ?, ?, 1, ?)
+                ON CONFLICT(user_id, model_id, usage_date)
+                DO UPDATE SET
+                    request_count = user_model_daily_usage.request_count + 1,
+                    updated_at = excluded.updated_at
+                WHERE user_model_daily_usage.request_count < ?;
+                """,
+                (user_id, target_model, today_str, now_iso, limit_val),
+            )
+            if consume_cur.rowcount != 1:
+                conn.execute(
+                    "UPDATE users SET last_active_at = ? WHERE id = ?;",
+                    (now_iso, user_id),
+                )
+                conn.commit()
+                fresh_usage = _read_user_model_usage(conn, user_id, today_str)
+                user_data["model_usage_today"] = dict(fresh_usage)
+                return False, compute_quota_info(
+                    user_data,
+                    now_utc=now,
+                    global_limits=global_limits,
+                    model_usage=fresh_usage,
+                )
+
         usage_map[target_model] = usage_map.get(target_model, 0) + 1
         total_used = sum(usage_map.values())
         conn.execute(
@@ -628,6 +664,57 @@ def check_and_consume_quota(
             global_limits=global_limits,
             model_usage=usage_map,
         )
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def refund_quota(
+    user_id: int,
+    model_id: str | None = FLASH_MODEL_ID,
+    db_path: Path | None = None,
+    now_utc: datetime | None = None,
+) -> bool:
+    """Атомарно возвращает 1 единицу дневной квоты модели при сбое до первого токена."""
+    now = now_utc or _utc_now()
+    now_iso = now.isoformat()
+    today_str = _usage_date_str(now)
+    target_model = resolve_model_id(model_id)
+
+    conn = _connect(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE;")
+        user_row = conn.execute(
+            f"SELECT id FROM users WHERE id = ?{_for_update_clause(conn)};",
+            (user_id,),
+        ).fetchone()
+        if user_row is None:
+            conn.rollback()
+            return False
+
+        cur = conn.execute(
+            """
+            UPDATE user_model_daily_usage
+            SET request_count = request_count - 1, updated_at = ?
+            WHERE user_id = ? AND model_id = ? AND usage_date = ? AND request_count > 0;
+            """,
+            (now_iso, user_id, target_model, today_str),
+        )
+        if cur.rowcount != 1:
+            conn.rollback()
+            return False
+
+        usage_map = _read_user_model_usage(conn, user_id, today_str)
+        total_used = sum(usage_map.values())
+        conn.execute(
+            "UPDATE users SET daily_count = ? WHERE id = ?;",
+            (total_used, user_id),
+        )
+        conn.commit()
+        return True
     except Exception:
         if conn.in_transaction:
             conn.rollback()
@@ -777,7 +864,7 @@ def redeem_promo_code(
     try:
         conn.execute("BEGIN IMMEDIATE;")
         promo = conn.execute(
-            "SELECT * FROM promo_codes WHERE UPPER(code) = ?;",
+            f"SELECT * FROM promo_codes WHERE UPPER(code) = ?{_for_update_clause(conn)};",
             (clean_code,),
         ).fetchone()
         if promo is None:
@@ -803,7 +890,10 @@ def redeem_promo_code(
             conn.rollback()
             raise ValueError("promo_already_used")
 
-        user_row = conn.execute("SELECT * FROM users WHERE id = ?;", (user_id,)).fetchone()
+        user_row = conn.execute(
+            f"SELECT * FROM users WHERE id = ?{_for_update_clause(conn)};",
+            (user_id,),
+        ).fetchone()
         if user_row is None:
             conn.rollback()
             raise ValueError("user_not_found")
@@ -831,6 +921,26 @@ def redeem_promo_code(
                 next_plan = "pro"
                 next_exp = (base_dt + timedelta(days=promo_days)).isoformat()
 
+        try:
+            conn.execute(
+                """
+                INSERT INTO promo_redemptions (promo_id, user_id, redeemed_at)
+                VALUES (?, ?, ?);
+                """,
+                (int(promo["id"]), user_id, now_iso),
+            )
+        except sqlite3.IntegrityError as exc:
+            conn.rollback()
+            raise ValueError("promo_already_used") from exc
+
+        upd_cur = conn.execute(
+            "UPDATE promo_codes SET used_count = used_count + 1 WHERE id = ? AND used_count < max_uses;",
+            (int(promo["id"]),),
+        )
+        if upd_cur.rowcount != 1:
+            conn.rollback()
+            raise ValueError("promo_exhausted")
+
         conn.execute(
             """
             UPDATE users
@@ -838,17 +948,6 @@ def redeem_promo_code(
             WHERE id = ?;
             """,
             (next_plan, next_exp, now_iso, now_iso, user_id),
-        )
-        conn.execute(
-            "UPDATE promo_codes SET used_count = used_count + 1 WHERE id = ?;",
-            (int(promo["id"]),),
-        )
-        conn.execute(
-            """
-            INSERT INTO promo_redemptions (promo_id, user_id, redeemed_at)
-            VALUES (?, ?, ?);
-            """,
-            (int(promo["id"]), user_id, now_iso),
         )
         conn.commit()
 

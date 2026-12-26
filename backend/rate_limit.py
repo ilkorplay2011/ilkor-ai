@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
+import os
 import time
 from typing import Any
 
@@ -12,8 +14,44 @@ import config
 from backend.auth import auth_http_error
 
 
+def is_trusted_proxy(request: Request) -> bool:
+    """Проверяет, входит ли адрес непосредственного пира в список TRUSTED_PROXIES из окружения."""
+    raw_trusted = os.getenv("TRUSTED_PROXIES", "").strip()
+    if not raw_trusted:
+        return False
+    peer_host = (request.client.host if request.client else "").strip()
+    if not peer_host:
+        return False
+
+    entries = [part.strip() for part in raw_trusted.split(",") if part.strip()]
+    if not entries:
+        return False
+
+    try:
+        peer_ip = ipaddress.ip_address(peer_host)
+    except ValueError:
+        peer_ip = None
+
+    for entry in entries:
+        if entry == "*" or entry == peer_host:
+            return True
+        if peer_ip is not None:
+            try:
+                if peer_ip in ipaddress.ip_network(entry, strict=False):
+                    return True
+            except ValueError:
+                continue
+    return False
+
+
 def get_client_ip(request: Request) -> str:
-    """Возвращает IP-адрес клиента из подключения (без слепого доверия X-Forwarded-For)."""
+    """Возвращает IP-адрес клиента (X-Forwarded-For учитывается только от TRUSTED_PROXIES)."""
+    if is_trusted_proxy(request):
+        xff = (request.headers.get("x-forwarded-for") or "").strip()
+        if xff:
+            first_ip = xff.split(",")[0].strip()
+            if first_ip:
+                return first_ip
     return (request.client.host if request.client else "local") or "local"
 
 
