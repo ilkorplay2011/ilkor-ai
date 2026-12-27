@@ -1,7 +1,8 @@
-"""Извлечение текста из прикреплённых файлов (.py, .txt, .md, .json, .pdf, .docx, .zip)."""
+"""Извлечение текста из прикреплённых файлов (.py, .txt, .md, .json, .csv, .pdf, .docx, .xlsx, .pptx, .zip)."""
 
 from __future__ import annotations
 
+import csv
 import io
 import json
 import zipfile
@@ -27,6 +28,10 @@ MAX_PDF_PAGES = 100
 MAX_PDF_EXTRACTED_CHARS = MAX_EXTRACTED_CHARS_PER_FILE + 2048
 MAX_ZIP_TOTAL_ENTRIES = 500
 MAX_ZIP_NESTED_DOCX_UNCOMPRESSED_BYTES = MAX_DOCX_UNCOMPRESSED_BYTES
+MAX_TABLE_ROWS = 200
+MAX_TABLE_COLS = 30
+MAX_XLSX_SHEETS = 10
+MAX_PPTX_SLIDES = 100
 
 
 def validate_magic_bytes(ext: str, raw: bytes) -> None:
@@ -54,6 +59,11 @@ def validate_magic_bytes(ext: str, raw: bytes) -> None:
             )
         return
     if norm_ext in {".zip", ".xlsx", ".pptx"}:
+        if norm_ext in {".xlsx", ".pptx"} and raw.startswith(_OLE2_HEADER):
+            raise FileParseError(
+                f"{norm_ext[1:].upper()}-файл защищён паролем или зашифрован и не может быть прочитан.",
+                status_code=400,
+            )
         if not raw.startswith(_ZIP_MAGIC_PREFIXES):
             raise FileParseError(
                 f"Содержимое файла не соответствует формату {norm_ext.upper()} (некорректная сигнатура).",
@@ -186,15 +196,16 @@ def _read_zip_member_bounded(
     return b"".join(chunks)
 
 
-def _validate_docx_container_safety(
+def _validate_ooxml_container_safety(
     raw: bytes,
     *,
+    format_label: str = "DOCX",
     max_uncompressed_bytes: int = MAX_DOCX_UNCOMPRESSED_BYTES,
 ) -> int:
-    """Проверяет ZIP-контейнер .docx на отсутствие архивной бомбы и возвращает объём распакованных байт."""
+    """Проверяет ZIP-контейнер OOXML (.docx/.xlsx/.pptx) на архивную бомбу и возвращает объём распакованных байт."""
     if max_uncompressed_bytes <= 0:
         raise FileParseError(
-            "DOCX-файл превышает допустимый объём распакованных данных.",
+            f"{format_label}-файл превышает допустимый объём распакованных данных.",
             status_code=413,
         )
     try:
@@ -206,7 +217,7 @@ def _validate_docx_container_safety(
                 remaining = max_uncompressed_bytes - total_bytes
                 if remaining <= 0 or info.file_size > max_uncompressed_bytes:
                     raise FileParseError(
-                        "DOCX-файл превышает допустимый объём распакованных данных.",
+                        f"{format_label}-файл превышает допустимый объём распакованных данных.",
                         status_code=413,
                     )
                 with zf.open(info, "r") as handle:
@@ -217,7 +228,7 @@ def _validate_docx_container_safety(
                         total_bytes += len(chunk)
                         if total_bytes > max_uncompressed_bytes:
                             raise FileParseError(
-                                "DOCX-файл превышает допустимый объём распакованных данных.",
+                                f"{format_label}-файл превышает допустимый объём распакованных данных.",
                                 status_code=413,
                             )
             return total_bytes
@@ -225,9 +236,276 @@ def _validate_docx_container_safety(
         raise
     except zipfile.BadZipFile as exc:
         raise FileParseError(
-            "Не удалось прочитать DOCX-файл: файл повреждён или имеет некорректный формат.",
+            f"Не удалось прочитать {format_label}-файл: файл повреждён или имеет некорректный формат.",
             status_code=400,
         ) from exc
+
+
+def _validate_docx_container_safety(
+    raw: bytes,
+    *,
+    max_uncompressed_bytes: int = MAX_DOCX_UNCOMPRESSED_BYTES,
+) -> int:
+    """Проверяет ZIP-контейнер .docx на отсутствие архивной бомбы и возвращает объём распакованных байт."""
+    return _validate_ooxml_container_safety(
+        raw,
+        format_label="DOCX",
+        max_uncompressed_bytes=max_uncompressed_bytes,
+    )
+
+
+def _clean_md_cell(value: object) -> str:
+    """Нормализует значение ячейки таблицы для безопасной вставки в Markdown."""
+    if value is None:
+        return ""
+    text = str(value).replace("\r\n", "\n").replace("\r", "\n")
+    return " ".join(text.split()).replace("|", "\\|")
+
+
+def _format_markdown_table(
+    raw_rows: list[list[object]],
+    *,
+    max_rows: int = MAX_TABLE_ROWS,
+    max_cols: int = MAX_TABLE_COLS,
+) -> str:
+    """Конвертирует двумерный список строк в компактную Markdown-таблицу с лимитами строк и колонок."""
+    rows_truncated = False
+    cols_truncated = False
+    cleaned_rows: list[list[str]] = []
+
+    for row in raw_rows:
+        if len(row) > max_cols:
+            cols_truncated = True
+            row = row[:max_cols]
+        cells = [_clean_md_cell(c) for c in row]
+        while cells and cells[-1] == "":
+            cells.pop()
+        if not any(cells):
+            continue
+        if len(cleaned_rows) >= max_rows:
+            rows_truncated = True
+            break
+        cleaned_rows.append(cells)
+
+    if not cleaned_rows:
+        return ""
+
+    width = min(max_cols, max(len(r) for r in cleaned_rows))
+    if width <= 0:
+        return ""
+
+    lines: list[str] = []
+    for idx, cells in enumerate(cleaned_rows):
+        padded = cells + [""] * (width - len(cells))
+        lines.append(f"| {' | '.join(padded[:width])} |")
+        if idx == 0:
+            lines.append(f"| {' | '.join(['---'] * width)} |")
+
+    notes: list[str] = []
+    if rows_truncated:
+        notes.append(f"показаны первые {max_rows} строк")
+    if cols_truncated:
+        notes.append(f"первые {max_cols} колонок")
+    if notes:
+        lines.append(f"_[{', '.join(notes)}]_")
+    return "\n".join(lines)
+
+
+def _detect_csv_delimiter(sample: str) -> str:
+    """Определяет разделитель CSV через csv.Sniffer с резервной эвристикой."""
+    candidates = ",;\t|"
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=candidates)
+        if dialect.delimiter in candidates:
+            return dialect.delimiter
+    except csv.Error:
+        pass
+
+    first_line = next((ln for ln in sample.splitlines() if ln.strip()), "")
+    best_delim = ","
+    best_count = 0
+    for delim in (",", ";", "\t", "|"):
+        cnt = first_line.count(delim)
+        if cnt > best_count:
+            best_count = cnt
+            best_delim = delim
+    return best_delim
+
+
+def _extract_csv_text(raw: bytes) -> str:
+    """Извлекает таблицу из CSV-файла в формате Markdown."""
+    decoded = decode_text_bytes(raw).replace("\x00", "")
+    if not decoded.strip():
+        raise FileParseError("CSV-файл пуст.", status_code=400)
+
+    delimiter = _detect_csv_delimiter(decoded[:4096])
+    reader = csv.reader(io.StringIO(decoded), delimiter=delimiter)
+    collected: list[list[object]] = []
+    try:
+        for row in reader:
+            if not any(str(c).strip() for c in row):
+                continue
+            collected.append(list(row[: MAX_TABLE_COLS + 1]))
+            if len(collected) > MAX_TABLE_ROWS:
+                break
+    except csv.Error as exc:
+        raise FileParseError(f"Не удалось разобрать CSV-файл: {exc}", status_code=400) from exc
+
+    table_md = _format_markdown_table(collected)
+    if not table_md:
+        raise FileParseError("CSV-файл не содержит табличных данных.", status_code=400)
+    return table_md
+
+
+def _extract_xlsx_text(raw: bytes) -> str:
+    """Извлекает листы Excel (.xlsx) в виде Markdown-таблиц с защитой от ZIP-бомб и лимитами."""
+    if not raw:
+        raise FileParseError("XLSX-файл пуст.", status_code=400)
+    _validate_ooxml_container_safety(
+        raw,
+        format_label="XLSX",
+        max_uncompressed_bytes=MAX_DOCX_UNCOMPRESSED_BYTES,
+    )
+
+    try:
+        import openpyxl
+    except ImportError as exc:
+        raise FileParseError(
+            "Поддержка XLSX недоступна на сервере (не установлен пакет openpyxl).",
+            status_code=500,
+        ) from exc
+
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+    except Exception as exc:
+        raise FileParseError(
+            f"Не удалось прочитать XLSX-файл: файл повреждён или защищён паролем ({exc}).",
+            status_code=400,
+        ) from exc
+
+    sections: list[str] = []
+    collected_chars = 0
+    char_budget = MAX_EXTRACTED_CHARS_PER_FILE + 2048
+    try:
+        sheet_names = list(wb.sheetnames)
+        for sheet_name in sheet_names[:MAX_XLSX_SHEETS]:
+            ws = wb[sheet_name]
+            sheet_rows: list[list[object]] = []
+            for row in ws.iter_rows(max_col=MAX_TABLE_COLS + 1, values_only=True):
+                if not any(c is not None and str(c).strip() != "" for c in row):
+                    continue
+                sheet_rows.append(list(row))
+                if len(sheet_rows) > MAX_TABLE_ROWS:
+                    break
+
+            table_md = _format_markdown_table(sheet_rows)
+            if not table_md:
+                continue
+            block = f"### Лист: {sheet_name}\n\n{table_md}"
+            sections.append(block)
+            collected_chars += len(block) + 2
+            if collected_chars >= char_budget:
+                break
+
+        if len(sheet_names) > MAX_XLSX_SHEETS:
+            sections.append(
+                f"_[... показаны первые {MAX_XLSX_SHEETS} из {len(sheet_names)} листов ...]_"
+            )
+    finally:
+        try:
+            wb.close()
+        except Exception:
+            pass
+
+    if not sections:
+        raise FileParseError("XLSX-файл не содержит заполненных ячеек.", status_code=400)
+    return "\n\n".join(sections)
+
+
+def _collect_pptx_shape_blocks(shapes: object, out_blocks: list[str]) -> None:
+    """Рекурсивно извлекает текст и таблицы из фигур (включая группы) слайда PPTX."""
+    for shape in shapes:
+        if getattr(shape, "has_text_frame", False) and shape.text_frame is not None:
+            paras: list[str] = []
+            for para in shape.text_frame.paragraphs:
+                line = " ".join((para.text or "").replace("\r\n", "\n").replace("\r", "\n").split())
+                if line:
+                    paras.append(line)
+            if paras:
+                out_blocks.append("\n".join(paras))
+        if getattr(shape, "has_table", False) and shape.table is not None:
+            raw_rows: list[list[object]] = []
+            for row in shape.table.rows:
+                raw_rows.append(
+                    [cell.text for _, cell in zip(range(MAX_TABLE_COLS + 1), row.cells)]
+                )
+                if len(raw_rows) > MAX_TABLE_ROWS:
+                    break
+            table_md = _format_markdown_table(raw_rows)
+            if table_md:
+                out_blocks.append(table_md)
+        nested = getattr(shape, "shapes", None)
+        if nested is not None:
+            _collect_pptx_shape_blocks(nested, out_blocks)
+
+
+def _extract_pptx_text(raw: bytes) -> str:
+    """Извлекает текст, таблицы (Markdown) и заметки докладчика из презентации .pptx."""
+    if not raw:
+        raise FileParseError("PPTX-файл пуст.", status_code=400)
+    _validate_ooxml_container_safety(
+        raw,
+        format_label="PPTX",
+        max_uncompressed_bytes=MAX_DOCX_UNCOMPRESSED_BYTES,
+    )
+
+    from pptx import Presentation
+
+    try:
+        prs = Presentation(io.BytesIO(raw))
+    except Exception as exc:
+        raise FileParseError(
+            f"Не удалось прочитать PPTX-файл: файл повреждён или защищён паролем ({exc}).",
+            status_code=400,
+        ) from exc
+
+    slide_sections: list[str] = []
+    collected_chars = 0
+    char_budget = MAX_EXTRACTED_CHARS_PER_FILE + 2048
+    total_slides = len(prs.slides)
+
+    for idx, slide in enumerate(prs.slides, start=1):
+        if idx > MAX_PPTX_SLIDES:
+            break
+        parts: list[str] = []
+        _collect_pptx_shape_blocks(slide.shapes, parts)
+
+        if getattr(slide, "has_notes_slide", False):
+            try:
+                notes_tf = slide.notes_slide.notes_text_frame
+                notes_text = " ".join(
+                    (notes_tf.text or "").replace("\r\n", "\n").replace("\r", "\n").split()
+                ) if notes_tf is not None else ""
+                if notes_text:
+                    parts.append(f"**Заметки докладчика:** {notes_text}")
+            except Exception:
+                pass
+
+        if parts:
+            block = f"### Слайд {idx}\n\n" + "\n\n".join(parts)
+            slide_sections.append(block)
+            collected_chars += len(block) + 2
+            if collected_chars >= char_budget:
+                break
+
+    if total_slides > MAX_PPTX_SLIDES:
+        slide_sections.append(
+            f"_[... показаны первые {MAX_PPTX_SLIDES} из {total_slides} слайдов ...]_"
+        )
+
+    if not slide_sections:
+        raise FileParseError("PPTX-файл не содержит текста, таблиц или заметок.", status_code=400)
+    return "\n\n".join(slide_sections)
 
 
 def _extract_docx_text(
@@ -417,10 +695,16 @@ def extract_file_text(filename: str, raw_bytes: bytes) -> dict:
         extracted = decode_text_bytes(raw_bytes)
     elif ext == ".json":
         extracted = _extract_json_text(raw_bytes)
+    elif ext == ".csv":
+        extracted = _extract_csv_text(raw_bytes)
     elif ext == ".pdf":
         extracted = _extract_pdf_text(raw_bytes)
     elif ext == ".docx":
         extracted = _extract_docx_text(raw_bytes)
+    elif ext == ".xlsx":
+        extracted = _extract_xlsx_text(raw_bytes)
+    elif ext == ".pptx":
+        extracted = _extract_pptx_text(raw_bytes)
     elif ext == ".zip":
         extracted, files_inside = _extract_zip_text(safe_name, raw_bytes)
     else:

@@ -89,7 +89,18 @@ MAX_CONCURRENT_MEMORY_EXTRACT = max(
 )
 
 # Настройки загрузки и извлечения текста из файлов и изображений
-ALLOWED_UPLOAD_EXTENSIONS = {".py", ".txt", ".md", ".json", ".pdf", ".docx", ".zip"}
+ALLOWED_UPLOAD_EXTENSIONS = {
+    ".py",
+    ".txt",
+    ".md",
+    ".json",
+    ".csv",
+    ".pdf",
+    ".docx",
+    ".xlsx",
+    ".pptx",
+    ".zip",
+}
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 DOCX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024  # 10 МБ

@@ -8,13 +8,20 @@
 // ==========================================================================
 const DOCX_MIME_TYPE =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const XLSX_MIME_TYPE =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const PPTX_MIME_TYPE =
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 const ALLOWED_UPLOAD_EXTENSIONS = new Set([
   ".py",
   ".txt",
   ".md",
   ".json",
+  ".csv",
   ".pdf",
   ".docx",
+  ".xlsx",
+  ".pptx",
   ".zip",
   ".png",
   ".jpg",
@@ -38,6 +45,8 @@ function isSupportedUploadFile(file) {
   return (
     ALLOWED_UPLOAD_EXTENSIONS.has(ext) ||
     mime === DOCX_MIME_TYPE ||
+    mime === XLSX_MIME_TYPE ||
+    mime === PPTX_MIME_TYPE ||
     mime.startsWith("image/")
   );
 }
@@ -47,6 +56,15 @@ function getAttachmentMetaBadge(att) {
   const mime = String((att && att.mime_type) || "").toLowerCase();
   if (ext === ".docx" || mime === DOCX_MIME_TYPE) {
     return { icon: "file-text", badge: "DOCX" };
+  }
+  if (ext === ".xlsx" || mime === XLSX_MIME_TYPE) {
+    return { icon: "file-text", badge: "XLSX" };
+  }
+  if (ext === ".pptx" || mime === PPTX_MIME_TYPE) {
+    return { icon: "presentation", badge: "PPTX" };
+  }
+  if (ext === ".csv") {
+    return { icon: "file-text", badge: "CSV" };
   }
   if (ext === ".pdf") {
     return { icon: "file-text", badge: "PDF" };

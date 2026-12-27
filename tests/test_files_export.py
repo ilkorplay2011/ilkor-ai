@@ -2786,6 +2786,78 @@ console.log(JSON.stringify({
             blocked_pptx = client.post("/api/slides/export-pptx", json=table_deck, headers=user_h)
             self.assertEqual(blocked_pptx.status_code, 403)
 
+    def test_csv_xlsx_pptx_direct_parsing_and_safety(self) -> None:
+        import openpyxl
+        from pptx import Presentation
+        from pptx.util import Inches
+
+        # 1. CSV с разделителем ';', кириллицей (cp1251) и экранированием '|' и переносов
+        csv_text = 'Имя;Отдел;Комментарий\nИван;R&D;"Строка 1\nс | пайпом"\nАнна;QA;OK\n'
+        csv_res = extract_file_text("report.csv", csv_text.encode("cp1251"))
+        self.assertEqual(csv_res["extension"], ".csv")
+        self.assertIn("| Имя | Отдел | Комментарий |", csv_res["extracted_text"])
+        self.assertIn("| --- | --- | --- |", csv_res["extracted_text"])
+        self.assertIn("Строка 1 с \\| пайпом", csv_res["extracted_text"])
+
+        # 2. XLSX с несколькими листами
+        wb = openpyxl.Workbook()
+        ws1 = wb.active
+        ws1.title = "Продажи"
+        ws1.append(["Месяц", "Выручка"])
+        ws1.append(["Январь", 120000])
+        ws1.append(["Февраль", 145000])
+        ws2 = wb.create_sheet("Итоги")
+        ws2.append(["Метрика", "Значение"])
+        ws2.append(["Всего", 265000])
+        xlsx_buf = io.BytesIO()
+        wb.save(xlsx_buf)
+        wb.close()
+        xlsx_bytes = xlsx_buf.getvalue()
+
+        xlsx_res = extract_file_text("metrics.xlsx", xlsx_bytes)
+        self.assertEqual(xlsx_res["extension"], ".xlsx")
+        self.assertIn("### Лист: Продажи", xlsx_res["extracted_text"])
+        self.assertIn("| Месяц | Выручка |", xlsx_res["extracted_text"])
+        self.assertIn("### Лист: Итоги", xlsx_res["extracted_text"])
+        self.assertIn("| Всего | 265000 |", xlsx_res["extracted_text"])
+
+        # Подмена сигнатуры .xlsx отклоняется (400), а превышение лимита распаковки — 413
+        with self.assertRaises(FileParseError) as fake_xlsx:
+            extract_file_text("fake.xlsx", b"not-a-zip")
+        self.assertEqual(fake_xlsx.exception.status_code, 400)
+        with patch("backend.file_parser.MAX_DOCX_UNCOMPRESSED_BYTES", 64):
+            with self.assertRaises(FileParseError) as bomb_xlsx:
+                extract_file_text("bomb.xlsx", xlsx_bytes)
+            self.assertEqual(bomb_xlsx.exception.status_code, 413)
+
+        # 3. PPTX с текстом, таблицей и заметками докладчика
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[5])
+        title_box = slide.shapes.title
+        if title_box is not None:
+            title_box.text = "Квартальный отчёт"
+        tbl = slide.shapes.add_table(2, 2, Inches(1), Inches(2), Inches(5), Inches(1.5)).table
+        tbl.cell(0, 0).text = "KPI"
+        tbl.cell(0, 1).text = "Результат"
+        tbl.cell(1, 0).text = "Рост"
+        tbl.cell(1, 1).text = "+24%"
+        slide.notes_slide.notes_text_frame.text = "Акцентировать внимание на росте выручки."
+        pptx_buf = io.BytesIO()
+        prs.save(pptx_buf)
+        pptx_bytes = pptx_buf.getvalue()
+
+        pptx_res = extract_file_text("deck.pptx", pptx_bytes)
+        self.assertEqual(pptx_res["extension"], ".pptx")
+        self.assertIn("### Слайд 1", pptx_res["extracted_text"])
+        self.assertIn("Квартальный отчёт", pptx_res["extracted_text"])
+        self.assertIn("| KPI | Результат |", pptx_res["extracted_text"])
+        self.assertIn("| Рост | +24% |", pptx_res["extracted_text"])
+        self.assertIn("**Заметки докладчика:** Акцентировать внимание на росте выручки.", pptx_res["extracted_text"])
+
+        with self.assertRaises(FileParseError) as fake_pptx:
+            extract_file_text("fake.pptx", b"not-a-pptx")
+        self.assertEqual(fake_pptx.exception.status_code, 400)
+
 
 class FrontendStaticTests(unittest.TestCase):
     ROOT = Path(__file__).resolve().parent.parent
