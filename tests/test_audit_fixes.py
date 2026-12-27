@@ -887,6 +887,69 @@ class AuditPass1Tests(unittest.TestCase):
         file_parser.validate_magic_bytes(".gif", b"GIF89a...")
         file_parser.validate_magic_bytes(".webp", b"RIFF\x00\x00\x00\x00WEBP...")
 
+    def test_extensions_hide_internal_urls_and_remove_pptx_stub(self) -> None:
+        create_user("ext_admin", hash_password("StrongPass123"), self.db_path)
+        create_user("ext_user", hash_password("StrongPass123"), self.db_path)
+        with TestClient(app) as client:
+            app.state.db_path = self.db_path
+
+            # Обычный пользователь: не видит COMFYUI_BASE_URL, /presentations/generate удалён
+            r_login_u = client.post(
+                "/api/auth/login",
+                json={"username": "ext_user", "password": "StrongPass123"},
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_login_u.status_code, 200)
+
+            r_status_u = client.get("/api/images/status")
+            self.assertEqual(r_status_u.status_code, 200)
+            body_u = r_status_u.json()
+            self.assertFalse(body_u.get("implemented"))
+            self.assertIn("configured", body_u)
+            self.assertNotIn("configured_url", body_u)
+
+            r_gen_u = client.post(
+                "/api/images/generate",
+                json={"prompt": "cat"},
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_gen_u.status_code, 501)
+            self.assertNotIn("comfyui_url", r_gen_u.json())
+
+            r_pptx = client.post(
+                "/api/presentations/generate",
+                json={"topic": "Demo"},
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_pptx.status_code, 404)
+
+            # Админ: может видеть configured_url в /api/images/status
+            r_login_a = client.post(
+                "/api/auth/login",
+                json={"username": "ext_admin", "password": "StrongPass123"},
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_login_a.status_code, 200)
+
+            r_status_a = client.get("/api/images/status")
+            self.assertEqual(r_status_a.status_code, 200)
+            self.assertIn("configured_url", r_status_a.json())
+
+    def test_frontend_vendors_markdown_and_highlight_locally(self) -> None:
+        root = Path(__file__).resolve().parent.parent
+        html = (root / "static" / "index.html").read_text(encoding="utf-8")
+        for asset in (
+            "marked.min.js",
+            "purify.min.js",
+            "highlight.min.js",
+            "atom-one-dark.min.css",
+        ):
+            self.assertIn(f"/static/vendor/{asset}", html)
+            vendor_file = root / "static" / "vendor" / asset
+            self.assertTrue(vendor_file.is_file(), f"Missing vendor file: {vendor_file}")
+            self.assertGreater(vendor_file.stat().st_size, 100)
+        self.assertNotIn("cdn.jsdelivr.net", html)
+
 
 if __name__ == "__main__":
     unittest.main()

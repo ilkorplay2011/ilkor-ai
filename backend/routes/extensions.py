@@ -1,4 +1,4 @@
-"""Заготовки (stubs) маршрутов для будущих расширений: ComfyUI и python-pptx."""
+"""Заготовка (stub) маршрутов для будущего расширения: генерация изображений через ComfyUI."""
 
 from __future__ import annotations
 
@@ -7,13 +7,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from backend.auth import get_current_user
-from config import COMFYUI_BASE_URL, PPTX_OUTPUT_DIR
+from config import COMFYUI_BASE_URL
 
 router = APIRouter(prefix="/api", tags=["extensions"])
 
 
 # ==============================================================================
-# 1. ГЕНЕРАЦИЯ ИЗОБРАЖЕНИЙ (ComfyUI API)
+# ГЕНЕРАЦИЯ ИЗОБРАЖЕНИЙ (ComfyUI API)
 # ==============================================================================
 class ImageGenerationRequest(BaseModel):
     """Параметры будущей генерации изображений через локальный ComfyUI."""
@@ -27,14 +27,17 @@ class ImageGenerationRequest(BaseModel):
 
 
 @router.get("/images/status")
-async def comfyui_status(_user: dict = Depends(get_current_user)) -> dict:
-    """Статус интеграции с ComfyUI."""
-    return {
+async def comfyui_status(user: dict = Depends(get_current_user)) -> dict:
+    """Статус интеграции с ComfyUI (без утечки внутреннего URL обычным пользователям)."""
+    payload: dict = {
         "implemented": False,
         "feature": "comfyui_image_generation",
-        "configured_url": COMFYUI_BASE_URL,
+        "configured": bool((COMFYUI_BASE_URL or "").strip()),
         "message": "Модуль генерации изображений (ComfyUI) подготовлен к подключению.",
     }
+    if user.get("role") == "admin":
+        payload["configured_url"] = COMFYUI_BASE_URL
+    return payload
 
 
 @router.post("/images/generate")
@@ -57,57 +60,10 @@ async def generate_image_stub(
         content={
             "status": "not_implemented",
             "feature": "comfyui_image_generation",
-            "comfyui_url": COMFYUI_BASE_URL,
+            "configured": bool((COMFYUI_BASE_URL or "").strip()),
             "received_prompt": payload.prompt,
             "message": (
                 "Генерация изображений через ComfyUI ещё не подключена. "
-                "Используйте заготовку в backend/routes/extensions.py."
-            ),
-        },
-    )
-
-
-# ==============================================================================
-# 2. ГЕНЕРАЦИЯ ПРЕЗЕНТАЦИЙ (python-pptx + Ilkor AI Pro)
-# ==============================================================================
-class PresentationRequest(BaseModel):
-    """Параметры будущей генерации презентаций в формате .pptx."""
-
-    topic: str = Field(..., min_length=1, description="Тема или бриф презентации")
-    slides_count: int = Field(7, ge=3, le=30, description="Количество слайдов")
-    language: str = Field("ru", description="Язык презентации")
-    style: str = Field("corporate", description="Визуальный шаблон презентации")
-    context: str = Field("", description="Дополнительные тезисы или выдержки из ТЗ")
-
-
-@router.post("/presentations/generate")
-async def generate_presentation_stub(
-    payload: PresentationRequest,
-    _user: dict = Depends(get_current_user),
-) -> JSONResponse:
-    """Заглушка эндпоинта генерации презентаций (.pptx) через python-pptx.
-
-    TODO для реализации:
-    1. Этап 1 (Контент): отправить запрос модели `ilkor-pro` (Ollama `/api/chat`
-       с `format="json"`), чтобы сгенерировать структуру слайдов (заголовок, тезисы,
-       заметки спикера, подсказки для визуала).
-    2. Этап 2 (Сборка .pptx): установить `python-pptx`, создать `Presentation()`,
-       заполнить слайды по выбранному шаблону (`payload.style`), сохранить результат
-       в `io.BytesIO()` (или `PPTX_OUTPUT_DIR`).
-    3. Вернуть файл через `StreamingResponse` с MIME-типом
-       `application/vnd.openxmlformats-officedocument.presentationml.presentation`
-       и заголовком `Content-Disposition: attachment; filename="presentation.pptx"`.
-    """
-    return JSONResponse(
-        status_code=501,
-        content={
-            "status": "not_implemented",
-            "feature": "pptx_presentation_generation",
-            "output_dir": PPTX_OUTPUT_DIR,
-            "received_topic": payload.topic,
-            "slides_count": payload.slides_count,
-            "message": (
-                "Генерация презентаций через python-pptx ещё не подключена. "
                 "Используйте заготовку в backend/routes/extensions.py."
             ),
         },

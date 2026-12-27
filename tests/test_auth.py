@@ -578,9 +578,6 @@ class AuthTests(IlkorPortalTestCase):
             self.assertEqual(
                 client.post("/api/images/generate", json={"prompt": "cat"}).status_code, 401
             )
-            self.assertEqual(
-                client.post("/api/presentations/generate", json={"topic": "ai"}).status_code, 401
-            )
 
             self.assertEqual(client.get("/api/images/status", headers=user_headers).status_code, 200)
             self.assertEqual(
@@ -593,7 +590,7 @@ class AuthTests(IlkorPortalTestCase):
                 client.post(
                     "/api/presentations/generate", json={"topic": "ai"}, headers=user_headers
                 ).status_code,
-                501,
+                404,
             )
 
             # 3. CSRF-проверка Origin/Referer для мутирующих cookie-запросов (Bearer не затрагивается)

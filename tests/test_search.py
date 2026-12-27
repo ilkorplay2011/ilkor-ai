@@ -172,7 +172,7 @@ class SearchTests(IlkorPortalTestCase):
             )
             self.assertEqual(
                 client.post("/api/presentations/generate", json={"topic": "x"}, headers=headers).status_code,
-                501,
+                404,
             )
 
     def test_web_search_normalization_wikipedia_and_google_news_fallbacks(self) -> None:
