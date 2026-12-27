@@ -23,7 +23,7 @@ from backend.auth import auth_http_error, get_session_user_raw
 from backend.database import close_pg_pools, get_shared_chat_by_share_id, has_any_users, init_db, init_pg_pool
 from backend.pptx_builder import build_pdf_bytes, build_pptx_bytes, safe_pdf_filename, safe_pptx_filename
 from backend.rate_limit import enforce_rate_limit, get_client_ip, is_trusted_proxy
-from backend.routes import auth, chat, chats, export, extensions, files_feedback, folders, memory, studios, system_tts
+from backend.routes import admin, auth, chat, chats, export, extensions, files_feedback, folders, memory, security, studios, system_tts
 from config import SERVER_HOST, SERVER_PORT, SESSION_COOKIE_NAME, get_db_target
 
 
@@ -64,6 +64,8 @@ _I18N_JS_LINK_RE = re.compile(r"/static/js/i18n\.js(?:\?v=[^\"']*)?")
 _APP_MODULE_SCRIPTS: tuple[str, ...] = (
     "state.js",
     "auth.js",
+    "security.js",
+    "admin.js",
     "voice.js",
     "render/markdown.js",
     "render/code.js",
@@ -359,6 +361,8 @@ async def disable_static_caching(request: Request, call_next):
 
 
 app.include_router(auth.router)
+app.include_router(security.router)
+app.include_router(admin.router)
 app.include_router(memory.router)
 app.include_router(files_feedback.router)
 app.include_router(chat.router)

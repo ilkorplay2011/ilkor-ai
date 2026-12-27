@@ -849,7 +849,7 @@ class AuthTests(IlkorPortalTestCase):
             self.assertEqual(sanitized["details"], {"username": "audit_member"})
 
             # Безопасный сбой: ошибка записи в admin_logs не ломает основное действие админа
-            with patch("backend.routes.auth.log_admin_action", side_effect=RuntimeError("db down")):
+            with patch("backend.routes.admin.log_admin_action", side_effect=RuntimeError("db down")):
                 res_safe = client.post(
                     f"/api/admin/users/{member_id}/reset-quota",
                     headers=admin_headers,
