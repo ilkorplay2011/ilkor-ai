@@ -837,6 +837,24 @@ async def redeem_subscription_promo(
     }
 
 
+def _get_feedback_dataset_meta() -> dict[str, int | bool]:
+    """Возвращает лёгкую метаинформацию о файле dataset/feedback.jsonl."""
+    fb_path = config.get_feedback_path()
+    try:
+        if not fb_path.is_file():
+            return {"exists": False, "size_bytes": 0, "entries": 0}
+        size_bytes = int(fb_path.stat().st_size)
+        if size_bytes <= 0:
+            return {"exists": True, "size_bytes": 0, "entries": 0}
+        entries = 0
+        if size_bytes <= 20 * 1024 * 1024:
+            with fb_path.open("rb") as fh:
+                entries = sum(1 for line in fh if line.strip())
+        return {"exists": True, "size_bytes": size_bytes, "entries": entries}
+    except OSError:
+        return {"exists": False, "size_bytes": 0, "entries": 0}
+
+
 @router.get("/admin/overview")
 async def admin_overview(
     request: Request,
@@ -845,10 +863,11 @@ async def admin_overview(
     """Мониторинг локального движка Ollama (flash/pro), сводка и глобальные лимиты."""
     db_path = request.app.state.db_path
     client = request.app.state.http_client
-    ollama_status, summary, global_limits = await asyncio.gather(
+    ollama_status, summary, global_limits, feedback_dataset = await asyncio.gather(
         check_ollama_status(client),
         asyncio.to_thread(get_admin_summary, db_path),
         asyncio.to_thread(get_global_limits, db_path),
+        asyncio.to_thread(_get_feedback_dataset_meta),
     )
     installed = set(ollama_status.get("installed_models") or [])
     is_online = bool(ollama_status.get("online"))
@@ -898,7 +917,51 @@ async def admin_overview(
         },
         "summary": summary,
         "global_limits": global_limits,
+        "feedback_dataset": feedback_dataset,
     }
+
+
+@router.get("/admin/feedback/export")
+async def admin_export_feedback(
+    request: Request,
+    _admin: dict = Depends(require_admin),
+) -> Response:
+    """Скачивает обезличенный датасет dataset/feedback.jsonl (только для администратора)."""
+    fb_path = config.get_feedback_path()
+    try:
+        exists = await asyncio.to_thread(fb_path.is_file)
+        if not exists:
+            raise auth_http_error(
+                404,
+                "feedback_dataset_empty",
+                "Файл фидбека ещё не создан или пуст.",
+            )
+        raw_bytes = await asyncio.to_thread(fb_path.read_bytes)
+    except HTTPException:
+        raise
+    except OSError as exc:
+        raise auth_http_error(
+            500,
+            "feedback_export_failed",
+            "Не удалось прочитать файл фидбека.",
+        ) from exc
+
+    if not raw_bytes or not raw_bytes.strip():
+        raise auth_http_error(
+            404,
+            "feedback_dataset_empty",
+            "Файл фидбека ещё не создан или пуст.",
+        )
+
+    return Response(
+        content=raw_bytes,
+        media_type="application/x-ndjson",
+        headers={
+            "Content-Disposition": 'attachment; filename="feedback.jsonl"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.get("/admin/users")

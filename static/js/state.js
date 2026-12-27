@@ -429,6 +429,7 @@ const state = {
   adminSelectedUser: null,
   adminOverview: null,
   adminSearchTimer: null,
+  adminHealthTimer: null,
 };
 
 // --- DOM-элементы ---
@@ -584,6 +585,12 @@ const el = {
   adminStatUsers: document.getElementById("admin-stat-users"),
   adminStatSubs: document.getElementById("admin-stat-subs"),
   adminStatMsgs: document.getElementById("admin-stat-msgs"),
+  adminLiveGenDot: document.getElementById("admin-live-gen-dot"),
+  adminLiveGenerations: document.getElementById("admin-live-generations"),
+  adminLiveBgDot: document.getElementById("admin-live-bg-dot"),
+  adminLiveBgTasks: document.getElementById("admin-live-bg-tasks"),
+  adminFeedbackMeta: document.getElementById("admin-feedback-meta"),
+  adminExportFeedbackBtn: document.getElementById("admin-export-feedback-btn"),
   adminLimitsForm: document.getElementById("admin-limits-form"),
   adminLimitFreeLite: document.getElementById("admin-limit-free-lite"),
   adminLimitFreeFlash: document.getElementById("admin-limit-free-flash"),

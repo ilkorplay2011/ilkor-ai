@@ -792,6 +792,61 @@
   color: var(--text-primary);
 }
 
+.admin-live-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: 10px var(--space-3);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.admin-live-metrics,
+.admin-live-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.admin-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-live-pill strong {
+  color: var(--text-primary);
+}
+
+.admin-live-pill .status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--engine-dot-idle);
+}
+
+.admin-live-pill .status-dot.is-active {
+  background-color: var(--status-online);
+  box-shadow: var(--engine-online-glow);
+}
+
+.admin-feedback-meta {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .admin-limits-bar {
   display: flex;
   align-items: center;

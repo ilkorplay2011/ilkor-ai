@@ -23,6 +23,7 @@ function handleSessionExpired() {
   closeExportMenu();
   closeChatContextMenu();
   closeFolderModal();
+  stopAdminLiveMonitor();
   closeSettingsModal();
   if (typeof closeCommandPalette === "function") {
     closeCommandPalette({ restoreFocus: false });
@@ -456,6 +457,19 @@ function renderAdminOverview(overview) {
   if (el.adminStatSubs) el.adminStatSubs.textContent = String(summary.active_subscriptions ?? "—");
   if (el.adminStatMsgs) el.adminStatMsgs.textContent = String(summary.messages_today ?? "—");
 
+  const fbMeta = overview.feedback_dataset || null;
+  if (el.adminFeedbackMeta) {
+    if (fbMeta && fbMeta.exists && Number(fbMeta.entries || 0) > 0) {
+      el.adminFeedbackMeta.textContent = tr("admin.feedback_entries", {
+        count: Number(fbMeta.entries || 0),
+      });
+      el.adminFeedbackMeta.classList.remove("hidden");
+    } else {
+      el.adminFeedbackMeta.textContent = "";
+      el.adminFeedbackMeta.classList.add("hidden");
+    }
+  }
+
   const gl = overview.global_limits || {};
   const glModels = gl.models || {};
   const freeModels = glModels.free || {};
@@ -502,9 +516,96 @@ async function loadAdminOverview() {
   }
 }
 
+function renderAdminLiveHealth(data) {
+  const activeGen = Math.max(0, Number((data && data.active_generations) || 0));
+  const bgTasks = Math.max(0, Number((data && data.bg_tasks_count) || 0));
+  if (el.adminLiveGenerations) {
+    el.adminLiveGenerations.textContent = String(activeGen);
+  }
+  if (el.adminLiveBgTasks) {
+    el.adminLiveBgTasks.textContent = String(bgTasks);
+  }
+  if (el.adminLiveGenDot) {
+    el.adminLiveGenDot.classList.toggle("is-active", activeGen > 0);
+  }
+  if (el.adminLiveBgDot) {
+    el.adminLiveBgDot.classList.toggle("is-active", bgTasks > 0);
+  }
+}
+
+async function pollAdminLiveHealth() {
+  if (!state.user || state.user.role !== "admin") {
+    stopAdminLiveMonitor();
+    return;
+  }
+  const modalOpen = Boolean(el.settingsModal && !el.settingsModal.classList.contains("hidden"));
+  if (!modalOpen || state.activeSettingsTab !== "admin") {
+    stopAdminLiveMonitor();
+    return;
+  }
+  if (document.hidden) return;
+  try {
+    const data = await apiJson("/api/health");
+    renderAdminLiveHealth(data);
+  } catch {
+    // Игнорируем временный сетевой сбой поллинга
+  }
+}
+
+function startAdminLiveMonitor() {
+  stopAdminLiveMonitor();
+  if (!state.user || state.user.role !== "admin") return;
+  pollAdminLiveHealth();
+  state.adminHealthTimer = setInterval(pollAdminLiveHealth, 4000);
+}
+
+function stopAdminLiveMonitor() {
+  if (state.adminHealthTimer) {
+    clearInterval(state.adminHealthTimer);
+    state.adminHealthTimer = null;
+  }
+}
+
+async function exportAdminFeedbackDataset() {
+  if (!state.user || state.user.role !== "admin") return;
+  if (el.adminExportFeedbackBtn) el.adminExportFeedbackBtn.disabled = true;
+  try {
+    const response = await fetch("/api/admin/feedback/export", {
+      method: "GET",
+      credentials: "same-origin",
+    });
+    if (response.status === 404) {
+      showToast(tr("admin.export_feedback_empty"));
+      return;
+    }
+    if (!response.ok) {
+      showToast(tr("admin.export_feedback_err"));
+      return;
+    }
+    const blob = await response.blob();
+    if (typeof triggerBlobDownload === "function") {
+      triggerBlobDownload(blob, "feedback.jsonl");
+    } else {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "feedback.jsonl";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+    showToast(tr("admin.export_feedback_done"));
+  } catch {
+    showToast(tr("admin.export_feedback_err"));
+  } finally {
+    if (el.adminExportFeedbackBtn) el.adminExportFeedbackBtn.disabled = false;
+  }
+}
+
 async function loadAdminDashboard() {
   if (!state.user || state.user.role !== "admin") return;
-  const tasks = [loadAdminOverview(), loadAdminUsers(), loadAdminPromos()];
+  const tasks = [loadAdminOverview(), loadAdminUsers(), loadAdminPromos(), pollAdminLiveHealth()];
   if (state.adminSubtab === "logs") {
     tasks.push(loadAdminLogs({ reset: true }));
   }
@@ -1391,6 +1492,7 @@ function openSettingsModal(tabName = "interface") {
 }
 
 function closeSettingsModal() {
+  stopAdminLiveMonitor();
   closeSettingsNavMenu();
   closeSecurityPasswordForm();
   closeAdminUserModal();
@@ -1427,6 +1529,9 @@ function switchSettingsTab(tabName) {
   if (targetTab !== "security") {
     closeSecurityPasswordForm();
   }
+  if (targetTab !== "admin") {
+    stopAdminLiveMonitor();
+  }
   if (targetTab === "interface") {
     if (el.interfaceLangSelect) el.interfaceLangSelect.value = currentLang();
     applyTheme(state.theme, false);
@@ -1434,7 +1539,10 @@ function switchSettingsTab(tabName) {
   if (targetTab === "memory") loadMemoryFacts();
   if (targetTab === "subscription") renderSubscriptionPanel();
   if (targetTab === "security") loadSecurityTab();
-  if (targetTab === "admin") loadAdminDashboard();
+  if (targetTab === "admin") {
+    loadAdminDashboard();
+    startAdminLiveMonitor();
+  }
 }
 
 function updateSecurityPasswordStrengthUI() {

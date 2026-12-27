@@ -388,6 +388,9 @@ function bindEvents() {
     el.securityRevokeAllBtn.addEventListener("click", revokeAllOtherSessionsUI);
   }
   el.adminRefreshBtn.addEventListener("click", loadAdminDashboard);
+  if (el.adminExportFeedbackBtn) {
+    el.adminExportFeedbackBtn.addEventListener("click", exportAdminFeedbackDataset);
+  }
   if (el.adminLimitsForm) {
     el.adminLimitsForm.addEventListener("submit", saveGlobalLimits);
   }

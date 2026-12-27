@@ -1119,6 +1119,41 @@ class AuthTests(IlkorPortalTestCase):
             )
             self.assertEqual(r_ok_cyr.status_code, 201)
 
+    def test_admin_feedback_export_permissions_and_headers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            fb_file = Path(tmp_dir) / "feedback.jsonl"
+            with patch("config.get_feedback_path", return_value=fb_file):
+                with TestClient(app) as client:
+                    admin = self._register(client, "fb_exp_admin", "AdminPass123")
+                    user = self._register(client, "fb_exp_user", "UserPass123")
+                    admin_h = self._auth_headers(admin["token"])
+                    user_h = self._auth_headers(user["token"])
+
+                    # 1. Без авторизации -> 401
+                    client.cookies.clear()
+                    self.assertEqual(client.get("/api/admin/feedback/export").status_code, 401)
+
+                    # 2. Обычный пользователь -> 403
+                    self.assertEqual(
+                        client.get("/api/admin/feedback/export", headers=user_h).status_code,
+                        403,
+                    )
+
+                    # 3. Админ при отсутствующем файле -> 404
+                    r_empty = client.get("/api/admin/feedback/export", headers=admin_h)
+                    self.assertEqual(r_empty.status_code, 404)
+                    self.assertEqual(r_empty.json().get("error_code"), "feedback_dataset_empty")
+
+                    # 4. Админ при заполненном файле -> 200 + nosniff + attachment
+                    sample_jsonl = '{"rating":"up","model":"ilkor-flash"}\n'
+                    fb_file.write_text(sample_jsonl, encoding="utf-8", newline="\n")
+                    r_ok = client.get("/api/admin/feedback/export", headers=admin_h)
+                    self.assertEqual(r_ok.status_code, 200)
+                    self.assertEqual(r_ok.headers.get("x-content-type-options"), "nosniff")
+                    self.assertIn('filename="feedback.jsonl"', r_ok.headers.get("content-disposition", ""))
+                    self.assertIn("application/x-ndjson", r_ok.headers.get("content-type", ""))
+                    self.assertEqual(r_ok.text, sample_jsonl)
+
 
 if __name__ == "__main__":
     unittest.main()

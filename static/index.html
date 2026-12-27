@@ -1769,6 +1769,38 @@
             </div>
           </div>
 
+          <div class="admin-live-bar">
+            <div class="admin-live-metrics">
+              <span class="admin-live-pill">
+                <span id="admin-live-gen-dot" class="status-dot"></span>
+                <span data-i18n="admin.live_generations">Active generations</span>:
+                <strong id="admin-live-generations">0</strong>
+              </span>
+              <span class="admin-live-pill">
+                <span id="admin-live-bg-dot" class="status-dot"></span>
+                <span data-i18n="admin.live_bg_tasks">Background tasks</span>:
+                <strong id="admin-live-bg-tasks">0</strong>
+              </span>
+            </div>
+            <div class="admin-live-actions">
+              <span id="admin-feedback-meta" class="admin-feedback-meta hidden"></span>
+              <button
+                id="admin-export-feedback-btn"
+                class="account-btn"
+                type="button"
+                title="Download anonymized feedback dataset (feedback.jsonl)"
+                data-i18n-title="admin.export_feedback_title"
+              >
+                <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span data-i18n="admin.export_feedback_btn">feedback.jsonl</span>
+              </button>
+            </div>
+          </div>
+
           <form id="admin-limits-form" class="admin-limits-bar admin-limits-matrix">
             <div class="admin-limits-header">
               <span class="admin-limits-title" data-i18n="admin.limits_title">Daily model limits by plan (-1 = unlimited):</span>
