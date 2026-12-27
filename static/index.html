@@ -74,7 +74,13 @@
       </div>
 
       <div class="sidebar-actions">
-        <button id="new-chat-btn" class="new-chat-btn" type="button">
+        <button
+          id="new-chat-btn"
+          class="new-chat-btn"
+          type="button"
+          title="New Chat — Alt+N"
+          data-i18n-title="sidebar.new_chat_title"
+        >
           <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 5v14M5 12h14"></path>
           </svg>
@@ -103,10 +109,12 @@
           id="chat-search-input"
           class="sidebar-search-input"
           type="search"
-          placeholder="Search chats... (Ctrl+K)"
+          placeholder="Search chats..."
+          title="Search chats — Alt+F"
           aria-label="Search chats"
           autocomplete="off"
           data-i18n-placeholder="sidebar.search_placeholder"
+          data-i18n-title="sidebar.search_title"
           data-i18n-aria-label="sidebar.search_aria"
         />
         <button
@@ -222,9 +230,9 @@
             id="open-settings-btn"
             class="icon-btn account-settings-btn"
             type="button"
-            title="Settings"
+            title="Settings — Alt+,"
             aria-label="Settings"
-            data-i18n-title="sidebar.settings"
+            data-i18n-title="sidebar.settings_title"
             data-i18n-aria-label="sidebar.settings"
           >
             <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -310,6 +318,22 @@
               <div id="model-picker-secondary" class="model-picker-secondary"></div>
             </div>
           </div>
+
+          <button
+            id="command-palette-trigger"
+            class="topbar-action-btn cmd-palette-trigger-btn"
+            type="button"
+            title="Command Palette — Ctrl+K"
+            aria-label="Open Command Palette"
+            data-i18n-title="cmd.open_title"
+            data-i18n-aria-label="cmd.open_aria"
+          >
+            <svg class="ui-icon ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <path d="m21 21-4.3-4.3"></path>
+            </svg>
+            <kbd id="command-palette-kbd" class="cmd-trigger-kbd">Ctrl+K</kbd>
+          </button>
 
           <div id="share-controls" class="share-controls">
             <button
@@ -1253,7 +1277,7 @@
               aria-label="Color Theme"
               data-i18n-aria-label="interface.theme_title"
             >
-              <button class="theme-card active" type="button" data-theme-option="cream" aria-pressed="true">
+              <button class="theme-card active" type="button" data-theme-option="cream" aria-pressed="true" title="Switch color theme — Ctrl+K" data-i18n-title="interface.theme_card_title">
                 <span class="theme-swatch theme-swatch-cream" aria-hidden="true">
                   <svg class="theme-swatch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M17 8h1a4 4 0 1 1 0 8h-1"></path>
@@ -1274,7 +1298,7 @@
                 </span>
               </button>
 
-              <button class="theme-card" type="button" data-theme-option="light" aria-pressed="false">
+              <button class="theme-card" type="button" data-theme-option="light" aria-pressed="false" title="Switch color theme — Ctrl+K" data-i18n-title="interface.theme_card_title">
                 <span class="theme-swatch theme-swatch-light" aria-hidden="true">
                   <svg class="theme-swatch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="4"></circle>
@@ -1299,7 +1323,7 @@
                 </span>
               </button>
 
-              <button class="theme-card" type="button" data-theme-option="dark" aria-pressed="false">
+              <button class="theme-card" type="button" data-theme-option="dark" aria-pressed="false" title="Switch color theme — Ctrl+K" data-i18n-title="interface.theme_card_title">
                 <span class="theme-swatch theme-swatch-dark" aria-hidden="true">
                   <svg class="theme-swatch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
@@ -1316,7 +1340,7 @@
                 </span>
               </button>
 
-              <button class="theme-card" type="button" data-theme-option="midnight" aria-pressed="false">
+              <button class="theme-card" type="button" data-theme-option="midnight" aria-pressed="false" title="Switch color theme — Ctrl+K" data-i18n-title="interface.theme_card_title">
                 <span class="theme-swatch theme-swatch-midnight" aria-hidden="true">
                   <svg class="theme-swatch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path>
@@ -1335,7 +1359,7 @@
                 </span>
               </button>
 
-              <button class="theme-card" type="button" data-theme-option="emerald" aria-pressed="false">
+              <button class="theme-card" type="button" data-theme-option="emerald" aria-pressed="false" title="Switch color theme — Ctrl+K" data-i18n-title="interface.theme_card_title">
                 <span class="theme-swatch theme-swatch-emerald" aria-hidden="true">
                   <svg class="theme-swatch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"></path>
@@ -1353,7 +1377,7 @@
                 </span>
               </button>
 
-              <button class="theme-card" type="button" data-theme-option="nordic" aria-pressed="false">
+              <button class="theme-card" type="button" data-theme-option="nordic" aria-pressed="false" title="Switch color theme — Ctrl+K" data-i18n-title="interface.theme_card_title">
                 <span class="theme-swatch theme-swatch-nordic" aria-hidden="true">
                   <svg class="theme-swatch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                     <line x1="2" y1="12" x2="22" y2="12"></line>
@@ -1375,7 +1399,7 @@
                 </span>
               </button>
 
-              <button class="theme-card" type="button" data-theme-option="amethyst" aria-pressed="false">
+              <button class="theme-card" type="button" data-theme-option="amethyst" aria-pressed="false" title="Switch color theme — Ctrl+K" data-i18n-title="interface.theme_card_title">
                 <span class="theme-swatch theme-swatch-amethyst" aria-hidden="true">
                   <svg class="theme-swatch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M6 3h12l4 6-10 13L2 9Z"></path>
@@ -2277,6 +2301,58 @@
     </div>
   </div>
 
+  <!-- Command Palette modal (Ctrl+K / Cmd+K) -->
+  <div
+    id="command-palette-modal"
+    class="modal-overlay cmd-palette-overlay hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Command Palette"
+    data-i18n-aria-label="cmd.open_aria"
+  >
+    <div class="cmd-palette-card">
+      <div class="cmd-palette-search-row">
+        <svg class="ui-icon ui-icon-sm cmd-palette-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <path d="m21 21-4.3-4.3"></path>
+        </svg>
+        <input
+          id="command-palette-input"
+          class="cmd-palette-input"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Type a command or search chats..."
+          aria-label="Search commands"
+          data-i18n-placeholder="cmd.search_placeholder"
+          data-i18n-aria-label="cmd.search_aria"
+        />
+        <kbd class="cmd-palette-esc-kbd">Esc</kbd>
+      </div>
+      <div
+        id="command-palette-list"
+        class="cmd-palette-list"
+        role="listbox"
+        aria-label="Commands"
+        data-i18n-aria-label="cmd.list_aria"
+      ></div>
+      <div class="cmd-palette-footer">
+        <span class="cmd-palette-hint">
+          <kbd>↑</kbd><kbd>↓</kbd>
+          <span data-i18n="cmd.hint_navigate">Navigate</span>
+        </span>
+        <span class="cmd-palette-hint">
+          <kbd>Enter</kbd>
+          <span data-i18n="cmd.hint_run">Run</span>
+        </span>
+        <span class="cmd-palette-hint">
+          <kbd>Esc</kbd>
+          <span data-i18n="cmd.hint_close">Close</span>
+        </span>
+      </div>
+    </div>
+  </div>
+
   <div id="chat-context-menu" class="chat-context-menu hidden" role="menu" aria-hidden="true"></div>
 
   <div id="toast-container" class="toast-container" aria-live="status"></div>
@@ -2297,6 +2373,7 @@
   <script src="/static/js/sidebar/controls.js?v=1.0"></script>
   <script src="/static/js/chat.js?v=1.0"></script>
   <script src="/static/js/export.js?v=1.0"></script>
+  <script src="/static/js/command_palette.js?v=1.0"></script>
   <script src="/static/js/app.js?v=2.3"></script>
 </body>
 </html>

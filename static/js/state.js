@@ -670,6 +670,13 @@ const el = {
   canvasCodePane: document.getElementById("canvas-code-pane"),
   canvasCodeBlock: document.getElementById("canvas-code-block"),
   canvasCopyCodeBtn: document.getElementById("canvas-copy-code-btn"),
+
+  // Палитра быстрых команд (Ctrl+K / Cmd+K)
+  commandPaletteTrigger: document.getElementById("command-palette-trigger"),
+  commandPaletteKbd: document.getElementById("command-palette-kbd"),
+  commandPaletteModal: document.getElementById("command-palette-modal"),
+  commandPaletteInput: document.getElementById("command-palette-input"),
+  commandPaletteList: document.getElementById("command-palette-list"),
 };
 
 function userHasProAccess(user = state.user) {

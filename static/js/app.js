@@ -497,26 +497,31 @@ function bindEvents() {
     });
   }
 
+  // Палитра быстрых команд (Ctrl+K / Cmd+K)
+  if (typeof initCommandPalette === "function") {
+    initCommandPalette();
+  }
+
   document.addEventListener("keydown", (event) => {
     if (
       (event.ctrlKey || event.metaKey) &&
       !event.altKey &&
       (event.code === "KeyK" || String(event.key || "").toLowerCase() === "k")
     ) {
-      if (!state.user || !el.chatSearchInput) return;
-      const blockingModalOpen =
-        (el.settingsModal && !el.settingsModal.classList.contains("hidden")) ||
-        (el.authOverlay && !el.authOverlay.classList.contains("hidden")) ||
-        (el.adminUserModal && !el.adminUserModal.classList.contains("hidden")) ||
-        (el.folderModal && !el.folderModal.classList.contains("hidden"));
-      if (blockingModalOpen) return;
+      if (!state.user) return;
+      const authOpen = el.authOverlay && !el.authOverlay.classList.contains("hidden");
+      if (authOpen) return;
       event.preventDefault();
-      openMobileSidebar();
-      el.chatSearchInput.focus();
-      el.chatSearchInput.select();
+      if (typeof toggleCommandPalette === "function") {
+        toggleCommandPalette();
+      }
       return;
     }
     if (event.key !== "Escape") return;
+    if (typeof isCommandPaletteOpen === "function" && isCommandPaletteOpen()) {
+      closeCommandPalette();
+      return;
+    }
     if (el.folderModal && !el.folderModal.classList.contains("hidden")) {
       closeFolderModal();
       return;
@@ -577,6 +582,9 @@ function refreshLocalizedUI() {
   }
   refreshPasswordToggleLabels();
   updateSettingsNavTrigger(state.activeSettingsTab);
+  if (typeof refreshCommandPaletteUI === "function") {
+    refreshCommandPaletteUI();
+  }
   applyTheme(state.theme, false);
   renderWelcomeGreeting();
   renderIncognitoUI();

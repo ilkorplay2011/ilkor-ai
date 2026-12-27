@@ -24,6 +24,9 @@ function handleSessionExpired() {
   closeChatContextMenu();
   closeFolderModal();
   closeSettingsModal();
+  if (typeof closeCommandPalette === "function") {
+    closeCommandPalette({ restoreFocus: false });
+  }
   stopActivePythonRun(false);
   state.isIncognito = false;
   state.incognitoMessages = [];
