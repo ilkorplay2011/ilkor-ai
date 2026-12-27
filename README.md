@@ -33,7 +33,7 @@
 - **Live Voice Switching:** changing the voice in the playback bar while audio is playing restarts playback immediately with the new voice.
 
 ### Files, Vision, Sandbox & Built-in Studios
-- **Document Parsing:** safe text extraction from `.py`, `.txt`, `.md`, `.json`, `.pdf`, `.docx`, and `.zip` (`POST /api/files/extract`) with magic-bytes MIME verification, size/page/count limits, and zip/docx-bomb protection.
+- **Document Parsing:** safe text extraction from `.py`, `.txt`, `.md`, `.json`, `.csv`, `.xlsx`, `.pptx`, `.pdf`, `.docx`, and `.zip` (`POST /api/files/extract`) with magic-bytes MIME verification, size/page/count limits, and ZIP/OOXML-bomb protection. `.csv` (auto-detected encoding & delimiter) and `.xlsx` (`openpyxl`, multi-sheet) tables are converted to Markdown; `.pptx` extracts slide text, Markdown tables, and speaker notes (`python-pptx`).
 - **Image Analysis:** attach up to 4 images (`.png`, `.jpg`, `.jpeg`, `.webp`, max 10 MB each, `MAX_IMAGE_PIXELS` guard) analyzed via `ilkor-vision`.
 - **Live HTML/CSS/JS Preview & Python Sandbox:** built-in Canvas Drawer preview for HTML/CSS/JS snippets and in-browser Python execution powered by **Pyodide Web Worker** (`static/js/pyodide-worker.js`).
 - **Charts Studio (`/charts`):** visual table/chart builder, in-browser Matplotlib/NumPy execution via Pyodide with watchdog timers, built-in AI assistant, PNG/HD/SVG export, and direct transfer from/to chat and Slides Studio.
@@ -51,7 +51,9 @@
   - **Account Sign-Out:** dedicated sign-out button inside the Security tab.
 - **Rate Limiting & Overload Protection:** in-memory sliding-window rate limits (`429`) on registration, login, promo redemption, chat, TTS, file extraction, feedback, exports, and security actions; per-user concurrent SSE stream limit; plus `asyncio.Semaphore` concurrency guards (`MAX_CONCURRENT_OLLAMA`, `MAX_CONCURRENT_MEMORY_EXTRACT`) to protect local Ollama/CPU resources.
 - **Roles, Tiers & Quotas:** `admin` (unlimited access) and `user` roles, `free` and `pro` plans with atomic daily per-model usage tracking (`user_model_daily_usage`, automatic quota refund on pre-token stream failures), and promo code redemption (`promo_codes`, `promo_redemptions`).
-- **Admin Panel:** manage users, roles, daily limits, quota resets, promo codes, and view the admin audit log (`admin_logs`, `/api/admin/*`).
+- **Admin Panel:** manage users, roles, daily limits, quota resets, promo codes, view the admin audit log (`admin_logs`, `/api/admin/*`), monitor live server load (`active_generations`, `bg_tasks_count`, polled only while the panel is open), and export `dataset/feedback.jsonl` via `GET /api/admin/feedback/export` (`X-Content-Type-Options: nosniff`, `Cache-Control: no-store`).
+- **Command Palette & Keyboard Shortcuts:** press `Ctrl+K` / `⌘K` to open the instant Command Palette (`static/js/command_palette.js`), or use direct layout-independent shortcuts with hover tooltips and macOS (`⌥`) labels: `Alt+N` (New Chat), `Alt+I` (Incognito), `Alt+F` (Search Chats), `Alt+,` (Settings), `Alt+U` (Attach File), `Alt+S` (Slides Studio), `Alt+C` (Chart Studio), and `Alt+M` (Model Picker).
+- **Offline-Ready Frontend Assets:** `marked`, `DOMPurify`, and `highlight.js` (including the syntax-highlighting CSS theme) are vendored locally in `static/vendor/` so Markdown rendering and code highlighting work without depending on `cdn.jsdelivr.net`.
 - **Multilingual UI:** full translation in **English (`en`)**, **Russian (`ru`)**, and **Georgian (`ka`)** via `static/js/i18n.js` with no hardcoded UI text.
 - **Theming:** 7 CSS-variable-driven themes — `cream`, `dark`, `light`, `midnight`, `emerald`, `nordic`, and `amethyst`.
 
@@ -64,10 +66,10 @@
 | **Backend** | Python 3.12, **FastAPI**, **Uvicorn**, **httpx**, `python-multipart` |
 | **Database** | Custom dual-driver layer supporting **SQLite** (local dev & tests) and **PostgreSQL 16** (`psycopg[binary]`, optional `psycopg_pool`) |
 | **AI / Vision** | Local **Ollama** HTTP API |
-| **Search & Parsing** | `trafilatura`, DuckDuckGo HTML, Wikipedia API, Google News RSS, `pypdf`, `python-docx` |
+| **Search & Parsing** | `trafilatura`, DuckDuckGo HTML, Wikipedia API, Google News RSS, `pypdf`, `python-docx`, `openpyxl`, `python-pptx` |
 | **Export & Graphics** | `python-pptx`, `python-docx`, `Pillow` |
 | **Voice / TTS** | `edge-tts` (primary), `gTTS` (server fallback), Web Speech API (client fallback & dictation) |
-| **Frontend** | Pure **Vanilla HTML / CSS / JavaScript** (modular `<script>` architecture, no bundler), **Pyodide Web Worker** |
+| **Frontend** | Pure **Vanilla HTML / CSS / JavaScript** (modular `<script>` architecture, locally vendored `marked` / `DOMPurify` / `highlight.js` in `static/vendor/`, no bundler), **Pyodide Web Worker** |
 | **Deployment** | **Docker**, **Docker Compose**, **Cloudflare Tunnel** friendly (`127.0.0.1:8001` default bind) |
 
 ---
@@ -95,7 +97,7 @@ ai_site_protoypey/
 ├── backend/
 │   ├── auth.py                   # PBKDF2 hashing, SHA-256 session tokens, session metadata, role guards
 │   ├── database.py               # Backwards-compatible facade re-exporting backend/db/*
-│   ├── file_parser.py            # Safe document extraction (.py, .txt, .md, .json, .pdf, .docx, .zip) + magic bytes
+│   ├── file_parser.py            # Safe document extraction (.py, .txt, .md, .json, .csv, .xlsx, .pptx, .pdf, .docx, .zip) + magic bytes
 │   ├── memory_service.py         # Selective extraction of long-term facts into global_memory
 │   ├── ollama_client.py          # Backwards-compatible facade re-exporting backend/ollama/*
 │   ├── pptx_builder.py           # Backwards-compatible facade re-exporting backend/pptx/*
@@ -133,11 +135,13 @@ ai_site_protoypey/
 │   │   ├── query.py              # LLM query rewriting, presets, deduplication, ranking
 │   │   └── service.py            # Hybrid search orchestration and context formatting
 │   └── routes/
-│       ├── auth.py               # /api/auth/* (incl. password, sessions, security-events), /api/subscription/*, /api/admin/*
+│       ├── auth.py               # /api/auth/* (status, register, login, logout, me), /api/subscription/*
+│       ├── security.py           # /api/auth/password, /api/auth/sessions*, /api/auth/security-events
+│       ├── admin.py              # /api/admin/* (overview, feedback/export, users, limits, promos, logs)
 │       ├── chat.py               # /api/health, /api/models, /api/chat (SSE)
 │       ├── chats.py              # /api/chats/*, /api/conversations/{id}/share, /api/messages/*, /api/search/presets
 │       ├── export.py             # /api/export/docx
-│       ├── extensions.py         # Auth-protected stubs for ComfyUI and /api/presentations/generate
+│       ├── extensions.py         # Auth-protected ComfyUI stubs (/api/images/status hides internal URL from non-admins)
 │       ├── files_feedback.py     # /api/files/extract, /api/feedback
 │       ├── folders.py            # /api/folders CRUD
 │       ├── memory.py             # /api/memory CRUD and /api/memory/extract
@@ -149,11 +153,12 @@ ai_site_protoypey/
 │   ├── slides.html               # Slides Studio (/slides)
 │   ├── 404.html                  # Custom 404 page
 │   ├── favicon.svg
+│   ├── vendor/                   # Locally vendored marked, DOMPurify, highlight.js, and syntax theme CSS
 │   ├── css/
 │   │   ├── tokens.css            # Design tokens & 7 themes via CSS variables
 │   │   ├── layout.css            # App shell, sidebar, topbar, model picker
 │   │   ├── chat.css              # Message bubbles, markdown, code blocks, composer
-│   │   ├── modals.css            # Auth, settings dropdown nav, Security tab, admin panel
+│   │   ├── modals.css            # Auth, settings dropdown nav, Security tab, admin panel, command palette
 │   │   ├── drawer.css            # Canvas live-preview drawer
 │   │   ├── responsive.css        # Mobile & tablet breakpoints
 │   │   ├── charts.css
@@ -161,12 +166,15 @@ ai_site_protoypey/
 │   └── js/
 │       ├── i18n.js               # Trilingual localization dictionaries (en, ru, ka)
 │       ├── state.js              # Constants, state, DOM refs, themes, API helper, toast, Ollama status
-│       ├── auth.js               # Auth modal, settings nav, Security tab, subscriptions, promos, admin, memory
+│       ├── auth.js               # Auth modal, settings nav, subscriptions, promos, global memory
+│       ├── security.js           # Security tab: password change, active sessions, security activity log
+│       ├── admin.js              # Compact admin panel: overview, live monitor, feedback.jsonl export, users/promos/logs
 │       ├── voice.js              # Voice dictation, Voice↔Voice flag, edge-tts / Audio / Web Speech playback
 │       ├── render/               # markdown.js, code.js, messages.js (Pyodide, Canvas, variants, inline edit)
 │       ├── sidebar/              # chats.js, list.js, controls.js (folders, search, model/search picker, sharing)
 │       ├── chat.js               # SSE streaming, stop/abort, regeneration, message editing, variant switching
 │       ├── export.js             # Export dialog and MD/TXT/JSON/HTML/DOCX exporters
+│       ├── command_palette.js    # Command Palette (Ctrl+K / ⌘K) and direct global keyboard shortcuts
 │       ├── app.js                # Entry point: event binding, localization refresh, bootstrap
 │       ├── studio_common.js      # Shared studio helpers & server sync API client for Slides and Charts
 │       ├── charts/               # state.js, data.js, render.js, ai.js, projects.js (+ charts.js entry)
@@ -210,8 +218,7 @@ Copy `.env.example` to `.env` and adjust values as needed. No real secrets shoul
 | `ILKOR_RATE_LIMIT_TTS` | `30` | TTS requests per minute (per user). |
 | `ILKOR_RATE_LIMIT_FILES` | `20` | File extraction requests per minute (per user). |
 | `ILKOR_RATE_LIMIT_MEMORY_EXTRACT` | `15` | Memory extraction requests per minute (per user). |
-| `COMFYUI_BASE_URL` | *(optional)* | URL for future ComfyUI integration (`backend/routes/extensions.py`). |
-| `ILKOR_PPTX_DIR` | *(optional)* | Output directory for the `/api/presentations/generate` stub. |
+| `COMFYUI_BASE_URL` | *(optional)* | URL for future ComfyUI integration (`backend/routes/extensions.py`, hidden from non-admin users). |
 
 ---
 
@@ -381,12 +388,11 @@ On Windows PowerShell with the project venv:
 .\.venv\Scripts\python.exe -m unittest discover -s tests
 ```
 
-Current suite status: **109 tests passing** across 7 test modules (`test_auth.py`, `test_quotas.py`, `test_chats.py`, `test_search.py`, `test_files_export.py`, `test_studios.py`, `test_audit_fixes.py`), covering authentication, password policy, hashed sessions & logout cleanup, security events, CSRF Origin & `TRUSTED_PROXIES` checks, rate limiting, atomic quotas & promo codes, studio project sync & IDOR protection, PostgreSQL/SQLite query compatibility, web search & SSRF filtering, magic-bytes file validation, vision, `edge-tts` / `gTTS` fallback, public sharing & revocation, message editing & branch truncation, variant carousel persistence (including interrupted regenerations), Pyodide worker contracts, i18n trilingual symmetry (`en`/`ru`/`ka`), themes, and modular JS loading.
+Current suite status: **113 tests passing** across 7 test modules (`test_auth.py`, `test_quotas.py`, `test_chats.py`, `test_search.py`, `test_files_export.py`, `test_studios.py`, `test_audit_fixes.py`), covering authentication, password policy, hashed sessions & logout cleanup, security events, CSRF Origin & `TRUSTED_PROXIES` checks, rate limiting, atomic quotas & promo codes, studio project sync & IDOR protection, PostgreSQL/SQLite query compatibility, web search & SSRF filtering, magic-bytes file validation & `.csv`/`.xlsx`/`.pptx` parsing, vision, `edge-tts` / `gTTS` fallback, public sharing & revocation, message editing & branch truncation, variant carousel persistence (including interrupted regenerations), Pyodide worker contracts, local vendor assets, i18n trilingual symmetry (`en`/`ru`/`ka`), themes, and modular JS loading.
 
 ---
 
 ## Roadmap
 
 - **`ilkor-ultra` (`Ilkor AI 1.0 Ultra`)** — listed in `config.py` metadata as `coming_soon`.
-- **ComfyUI image generation** — `/api/images/status` and `/api/images/generate` are auth-protected stubs (`501`).
-- **One-prompt server-side `.pptx` generation** — `/api/presentations/generate` remains a stub; full slide deck export is available via `/api/slides/export-pptx` and `/api/slides/export-pdf`.
+- **ComfyUI image generation** — `/api/images/status` (hiding internal `COMFYUI_BASE_URL` from non-admin users) and `/api/images/generate` are auth-protected stubs (`501`).
