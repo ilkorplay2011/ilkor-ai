@@ -169,31 +169,6 @@
   function applyTheme(theme) {
     const next = VALID_THEMES.has(theme) ? theme : "cream";
     document.documentElement.setAttribute("data-theme", next);
-    try {
-      localStorage.setItem("ilkor_theme", next);
-      localStorage.setItem("ilkor_ai_theme_v1", next);
-    } catch {
-      // Ignore storage errors
-    }
-    const sel = $("ap-theme-select");
-    if (sel && sel.value !== next) sel.value = next;
-  }
-
-  function applyLanguage(lang) {
-    if (typeof window.setLang === "function") {
-      window.setLang(lang);
-    }
-    if (typeof window.applyTranslations === "function") {
-      window.applyTranslations(document);
-    }
-    const sel = $("ap-lang-select");
-    const activeLang = typeof window.getLang === "function" ? window.getLang() : "en";
-    if (sel && sel.value !== activeLang) sel.value = activeLang;
-    updateSectionHeading();
-    if (state.analyticsData) renderAnalytics(state.analyticsData);
-    if (state.overviewData) renderOverview(state.overviewData);
-    if (state.promosData.length) renderPromosTable();
-    if (state.editingUser) populateUserEditModal(state.editingUser);
   }
 
   function updateSectionHeading() {
@@ -918,7 +893,18 @@
       }
     });
 
-    $("ap-edit-allow-pro").checked = Boolean(u.has_pro_access);
+    const proQuotaInfo = (q.models && q.models["ilkor-pro"]) || null;
+    const hasEffectiveProQuota = Boolean(
+      proQuotaInfo && (proQuotaInfo.unlimited || Number(proQuotaInfo.limit || 0) > 0)
+    );
+    const proAccessChecked =
+      u.allow_pro === false
+        ? false
+        : u.allow_pro === true
+        ? true
+        : Boolean(u.has_pro_access || hasEffectiveProQuota);
+    $("ap-edit-allow-pro").checked = proAccessChecked;
+    $("ap-edit-allow-pro").dataset.initialChecked = proAccessChecked ? "1" : "0";
     $("ap-edit-allow-search").checked = u.allow_web_search !== false;
     $("ap-edit-allow-files").checked = u.allow_file_upload !== false;
 
@@ -1019,6 +1005,20 @@
     const chosenExpires =
       chosenPlan === "pro" ? fromDatetimeLocalValue($("ap-edit-expires").value) : null;
 
+    const allowProEl = $("ap-edit-allow-pro");
+    const allowProChecked = Boolean(allowProEl && allowProEl.checked);
+    const initialProChecked = allowProEl && allowProEl.dataset.initialChecked === "1";
+    let allowProPayload;
+    if (!allowProChecked) {
+      allowProPayload = false;
+    } else if (target.allow_pro === null && initialProChecked) {
+      allowProPayload = null;
+    } else if (target.allow_pro === false && chosenPlan === "free") {
+      allowProPayload = null;
+    } else {
+      allowProPayload = true;
+    }
+
     const payload = {
       plan: chosenPlan,
       subscription_expires_at: chosenExpires,
@@ -1026,7 +1026,7 @@
       email: ($("ap-edit-email").value || "").trim() || null,
       custom_daily_limit: null,
       custom_model_limits: customModelLimitsPayload,
-      allow_pro: $("ap-edit-allow-pro").checked,
+      allow_pro: allowProPayload,
       allow_web_search: $("ap-edit-allow-search").checked,
       allow_file_upload: $("ap-edit-allow-files").checked,
     };
@@ -1531,12 +1531,6 @@
       });
     });
 
-    if ($("ap-theme-select")) {
-      $("ap-theme-select").addEventListener("change", () => applyTheme($("ap-theme-select").value));
-    }
-    if ($("ap-lang-select")) {
-      $("ap-lang-select").addEventListener("change", () => applyLanguage($("ap-lang-select").value));
-    }
     if ($("ap-export-feedback-btn")) {
       $("ap-export-feedback-btn").addEventListener("click", exportFeedbackDataset);
     }
@@ -1666,9 +1660,6 @@
   async function bootstrap() {
     const savedTheme = document.documentElement.getAttribute("data-theme") || "cream";
     applyTheme(savedTheme);
-    const savedLang = typeof window.getLang === "function" ? window.getLang() : "en";
-    const langSel = $("ap-lang-select");
-    if (langSel) langSel.value = savedLang;
     if (typeof window.applyTranslations === "function") {
       window.applyTranslations(document);
     }

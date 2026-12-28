@@ -502,7 +502,20 @@ function populateAdminUserModal(u) {
       inputEl.value = "";
     }
   });
-  if (el.adminEditAllowPro) el.adminEditAllowPro.checked = Boolean(u.has_pro_access);
+  if (el.adminEditAllowPro) {
+    const proQ = (q.models && q.models["ilkor-pro"]) || null;
+    const hasEffectiveProQuota = Boolean(
+      proQ && (proQ.unlimited || Number(proQ.limit || 0) > 0)
+    );
+    const proAccessChecked =
+      u.allow_pro === false
+        ? false
+        : u.allow_pro === true
+        ? true
+        : Boolean(u.has_pro_access || hasEffectiveProQuota);
+    el.adminEditAllowPro.checked = proAccessChecked;
+    el.adminEditAllowPro.dataset.initialChecked = proAccessChecked ? "1" : "0";
+  }
   if (el.adminEditAllowWeb) el.adminEditAllowWeb.checked = u.allow_web_search !== false;
   if (el.adminEditAllowFiles) el.adminEditAllowFiles.checked = u.allow_file_upload !== false;
   if (el.adminToggleBlockBtn) {
@@ -607,6 +620,21 @@ async function saveAdminUserDetails() {
       ? fromDatetimeLocalValue(el.adminEditExpires.value)
       : null;
 
+  const allowProChecked = el.adminEditAllowPro ? el.adminEditAllowPro.checked : true;
+  const initialProChecked = Boolean(
+    el.adminEditAllowPro && el.adminEditAllowPro.dataset.initialChecked === "1"
+  );
+  let allowProPayload;
+  if (!allowProChecked) {
+    allowProPayload = false;
+  } else if (target.allow_pro === null && initialProChecked) {
+    allowProPayload = null;
+  } else if (target.allow_pro === false && chosenPlan === "free") {
+    allowProPayload = null;
+  } else {
+    allowProPayload = true;
+  }
+
   const payload = {
     plan: chosenPlan,
     subscription_expires_at: chosenExpires,
@@ -614,7 +642,7 @@ async function saveAdminUserDetails() {
     email: el.adminEditEmail ? el.adminEditEmail.value.trim() || null : target.email,
     custom_daily_limit: null,
     custom_model_limits: customModelLimitsPayload,
-    allow_pro: el.adminEditAllowPro ? el.adminEditAllowPro.checked : true,
+    allow_pro: allowProPayload,
     allow_web_search: el.adminEditAllowWeb ? el.adminEditAllowWeb.checked : true,
     allow_file_upload: el.adminEditAllowFiles ? el.adminEditAllowFiles.checked : true,
   };
