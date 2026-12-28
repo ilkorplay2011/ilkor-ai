@@ -58,6 +58,17 @@
   line-height: 1.2;
 }
 
+.portal-announcement-banner {
+  padding: 8px 18px;
+  background: var(--search-warning-bg);
+  color: var(--search-warning-text);
+  border-bottom: 1px solid var(--search-warning-border);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
+  line-height: 1.4;
+}
+
 .brand-title {
   font-weight: 700;
   font-size: var(--text-base);

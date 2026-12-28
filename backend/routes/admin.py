@@ -4,13 +4,21 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
+import string
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import config
-from backend.auth import auth_http_error, require_admin, serialize_user
+from backend.auth import (
+    auth_http_error,
+    extract_session_token,
+    hash_password,
+    require_admin,
+    serialize_user,
+)
 from backend.database import (
     _UNSET,
     admin_update_user,
@@ -21,13 +29,19 @@ from backend.database import (
     get_admin_summary,
     get_all_security_events,
     get_global_limits,
+    get_portal_settings,
     get_user_by_id,
     get_user_with_stats,
     list_promo_codes,
     list_users_with_stats,
     log_admin_action,
+    parse_user_agent_device,
+    record_security_event,
     reset_user_daily_quota,
+    revoke_other_user_sessions,
     update_global_limits,
+    update_portal_settings,
+    update_user_password_hash,
     update_user_role,
 )
 from backend.ollama_client import check_ollama_status
@@ -37,6 +51,7 @@ from backend.system_monitor import (
     collect_gpu_metrics,
     collect_host_metrics,
     fetch_ollama_ps,
+    unload_ollama_model,
 )
 from config import (
     FLASH_LITE_15_MODEL_ID,
@@ -117,6 +132,35 @@ class GlobalLimitsUpdateRequest(BaseModel):
     free_daily_limit: int | None = None
     pro_daily_limit: int | None = None
     model_limits: dict[str, dict[str, int | None]] | None = None
+
+
+class UnloadModelRequest(BaseModel):
+    """Запрос на выгрузку модели Ollama из VRAM (keep_alive=0)."""
+
+    model: str = Field(..., min_length=1, max_length=200)
+
+
+class PortalSettingsUpdateRequest(BaseModel):
+    """Глобальные настройки портала: регистрация и баннер-объявление."""
+
+    registration_enabled: bool | None = None
+    announcement_banner: str | None = Field(default=None, max_length=300)
+
+
+def _generate_temporary_password(length: int = 12) -> str:
+    """Генерирует криптостойкий временный пароль с гарантированными буквами и цифрами."""
+    letters = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    digits = "23456789"
+    alphabet = letters + digits
+    chars = [
+        secrets.choice(letters),
+        secrets.choice(letters.lower()),
+        secrets.choice(digits),
+        secrets.choice(digits),
+        *(secrets.choice(alphabet) for _ in range(max(4, length - 4))),
+    ]
+    secrets.SystemRandom().shuffle(chars)
+    return "".join(chars)
 
 
 def _is_ollama_model_installed(installed: set[str], model_id: str) -> bool:
@@ -305,6 +349,90 @@ async def admin_monitoring(
             "feedback_dataset": feedback_meta,
         },
     }
+
+
+@router.post("/admin/monitoring/unload-model")
+async def admin_unload_ollama_model(
+    payload: UnloadModelRequest,
+    request: Request,
+    response: Response,
+    admin: dict = Depends(require_admin),
+) -> dict:
+    """Выгружает выбранную модель Ollama из RAM/VRAM через keep_alive=0."""
+    response.headers["Cache-Control"] = "no-store"
+    model_name = (payload.model or "").strip()
+    if not model_name:
+        raise auth_http_error(400, "invalid_model_name", "Укажите имя модели для выгрузки.")
+
+    result = await unload_ollama_model(request.app.state.http_client, model_name)
+    if not result.get("unloaded"):
+        raise auth_http_error(
+            502,
+            "ollama_unload_failed",
+            "Не удалось выгрузить модель из Ollama.",
+        )
+
+    await _safe_record_admin_log(
+        request,
+        admin,
+        action="ollama_model_unload",
+        target_type="ollama_model",
+        target_id=model_name,
+        details={"model": model_name},
+    )
+    return {"unloaded": True, "model": model_name}
+
+
+@router.get("/admin/settings/portal")
+async def admin_get_portal_settings(
+    request: Request,
+    response: Response,
+    _admin: dict = Depends(require_admin),
+) -> dict:
+    """Возвращает глобальные переключатели портала (регистрация и баннер)."""
+    response.headers["Cache-Control"] = "no-store"
+    settings = await asyncio.to_thread(get_portal_settings, request.app.state.db_path)
+    return {"settings": settings}
+
+
+@router.patch("/admin/settings/portal")
+async def admin_update_portal_settings(
+    payload: PortalSettingsUpdateRequest,
+    request: Request,
+    response: Response,
+    admin: dict = Depends(require_admin),
+) -> dict:
+    """Обновляет глобальные переключатели портала и записывает событие в admin_logs."""
+    response.headers["Cache-Control"] = "no-store"
+    db_path = request.app.state.db_path
+    fields = payload.model_fields_set
+    before = await asyncio.to_thread(get_portal_settings, db_path)
+    try:
+        updated = await asyncio.to_thread(
+            update_portal_settings,
+            registration_enabled=(
+                payload.registration_enabled if "registration_enabled" in fields else _UNSET
+            ),
+            announcement_banner=(
+                payload.announcement_banner if "announcement_banner" in fields else _UNSET
+            ),
+            db_path=db_path,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Текст баннера не должен превышать 300 символов.",
+        ) from exc
+
+    await _safe_record_admin_log(
+        request,
+        admin,
+        action="portal_settings_update",
+        target_type="settings",
+        target_id="portal",
+        details={"from": before, "to": updated},
+    )
+    return {"settings": updated}
 
 
 @router.get("/admin/analytics")
@@ -557,6 +685,124 @@ async def admin_patch_user(
     )
     global_limits = await asyncio.to_thread(get_global_limits, db_path)
     return {"user": serialize_user(updated, global_limits=global_limits, include_stats=True)}
+
+
+@router.post("/admin/users/{user_id}/revoke-sessions")
+async def admin_revoke_user_sessions(
+    user_id: int,
+    request: Request,
+    response: Response,
+    admin: dict = Depends(require_admin),
+) -> dict:
+    """Завершает все активные сессии пользователя (для самого админа — кроме текущей)."""
+    response.headers["Cache-Control"] = "no-store"
+    db_path = request.app.state.db_path
+    target = await asyncio.to_thread(get_user_by_id, user_id, db_path)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Пользователь не найден.")
+
+    is_self = int(user_id) == int(admin["id"])
+    current_token = extract_session_token(request) if is_self else None
+    revoked_count = await asyncio.to_thread(
+        lambda: revoke_other_user_sessions(
+            user_id,
+            current_token,
+            keep_current=is_self,
+            db_path=db_path,
+        )
+    )
+    raw_ua = request.headers.get("User-Agent")
+    parsed_device = parse_user_agent_device(raw_ua)
+    client_ip = get_client_ip(request)
+    try:
+        await asyncio.to_thread(
+            lambda: record_security_event(
+                user_id,
+                "sessions_revoked_all",
+                device_label=f"Admin: {admin.get('username') or 'admin'} ({parsed_device})",
+                ip_address=client_ip,
+                db_path=db_path,
+            )
+        )
+    except Exception:
+        pass
+    await _safe_record_admin_log(
+        request,
+        admin,
+        action="user_sessions_revoke",
+        target_type="user",
+        target_id=str(user_id),
+        details={"username": target.get("username"), "revoked_count": revoked_count},
+    )
+    return {
+        "revoked_count": revoked_count,
+        "user_id": user_id,
+        "keep_current": is_self,
+    }
+
+
+@router.post("/admin/users/{user_id}/reset-password")
+async def admin_reset_user_password(
+    user_id: int,
+    request: Request,
+    response: Response,
+    admin: dict = Depends(require_admin),
+) -> dict:
+    """Генерирует временный пароль, обновляет PBKDF2-хеш и завершает все сессии пользователя."""
+    response.headers["Cache-Control"] = "no-store"
+    db_path = request.app.state.db_path
+    if int(user_id) == int(admin["id"]):
+        raise auth_http_error(
+            400,
+            "cannot_reset_own_password",
+            "Для смены собственного пароля используйте вкладку «Безопасность» в Настройках.",
+        )
+    target = await asyncio.to_thread(get_user_by_id, user_id, db_path)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Пользователь не найден.")
+
+    temp_password = _generate_temporary_password(12)
+    new_hash = await asyncio.to_thread(hash_password, temp_password)
+    await asyncio.to_thread(update_user_password_hash, user_id, new_hash, db_path)
+    revoked_count = await asyncio.to_thread(
+        lambda: revoke_other_user_sessions(
+            user_id,
+            None,
+            keep_current=False,
+            db_path=db_path,
+        )
+    )
+    raw_ua = request.headers.get("User-Agent")
+    parsed_device = parse_user_agent_device(raw_ua)
+    client_ip = get_client_ip(request)
+    try:
+        await asyncio.to_thread(
+            lambda: record_security_event(
+                user_id,
+                "password_changed",
+                device_label=f"Admin reset: {admin.get('username') or 'admin'} ({parsed_device})",
+                ip_address=client_ip,
+                db_path=db_path,
+            )
+        )
+    except Exception:
+        pass
+    # Важно: сам временный пароль НИКОГДА не записывается в admin_logs!
+    await _safe_record_admin_log(
+        request,
+        admin,
+        action="user_password_reset",
+        target_type="user",
+        target_id=str(user_id),
+        details={"username": target.get("username"), "revoked_sessions": revoked_count},
+    )
+    return {
+        "reset": True,
+        "user_id": user_id,
+        "username": target.get("username"),
+        "temporary_password": temp_password,
+        "revoked_sessions": revoked_count,
+    }
 
 
 @router.post("/admin/users/{user_id}/reset-quota")

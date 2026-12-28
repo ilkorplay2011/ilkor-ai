@@ -155,8 +155,11 @@ function refreshPasswordToggleLabels() {
 }
 
 function openAuthModal(tab) {
-  state.authMode = tab === "register" ? "register" : "login";
+  const regBlocked = Boolean(state.hasUsers && state.registrationEnabled === false);
+  state.authMode = tab === "register" && !regBlocked ? "register" : "login";
   el.authTabButtons.forEach((btn) => {
+    const isRegBtn = btn.dataset.authTab === "register";
+    btn.classList.toggle("hidden", isRegBtn && regBlocked);
     btn.classList.toggle("active", btn.dataset.authTab === state.authMode);
   });
   el.authSubmitBtn.textContent =

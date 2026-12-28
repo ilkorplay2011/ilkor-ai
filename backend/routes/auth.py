@@ -25,6 +25,7 @@ from backend.database import (
     create_user,
     delete_session,
     get_global_limits,
+    get_portal_settings,
     get_user_by_username,
     has_any_users,
     parse_user_agent_device,
@@ -198,9 +199,14 @@ def _clear_failed_attempts(request: Request, attr_name: str, key: str) -> None:
 
 @router.get("/auth/status")
 async def auth_status(request: Request, response: Response) -> dict:
-    """Возвращает статус авторизации и наличие пользователей в БД."""
+    """Возвращает статус авторизации, наличие пользователей и публичные настройки портала."""
     db_path = request.app.state.db_path
-    users_exist = await asyncio.to_thread(has_any_users, db_path)
+    users_exist, portal_settings = await asyncio.gather(
+        asyncio.to_thread(has_any_users, db_path),
+        asyncio.to_thread(get_portal_settings, db_path),
+    )
+    effective_reg_enabled = True if not users_exist else bool(portal_settings["registration_enabled"])
+    banner_text = str(portal_settings.get("announcement_banner") or "")
     user = await get_session_user_raw(request)
     if user and user.get("is_blocked"):
         token = extract_session_token(request)
@@ -212,6 +218,8 @@ async def auth_status(request: Request, response: Response) -> dict:
             "authenticated": False,
             "blocked": True,
             "user": None,
+            "registration_enabled": effective_reg_enabled,
+            "announcement_banner": banner_text,
         }
     global_limits = await asyncio.to_thread(get_global_limits, db_path) if user else None
     return {
@@ -219,6 +227,8 @@ async def auth_status(request: Request, response: Response) -> dict:
         "authenticated": user is not None,
         "blocked": False,
         "user": serialize_user(user, global_limits=global_limits) if user else None,
+        "registration_enabled": effective_reg_enabled,
+        "announcement_banner": banner_text,
     }
 
 
@@ -236,6 +246,18 @@ async def register_user(
         max_requests=config.RATE_LIMIT_REGISTER_PER_MIN,
         message="Слишком много попыток регистрации. Попробуйте через минуту.",
     )
+    db_path = request.app.state.db_path
+    users_exist, portal_settings = await asyncio.gather(
+        asyncio.to_thread(has_any_users, db_path),
+        asyncio.to_thread(get_portal_settings, db_path),
+    )
+    if users_exist and not portal_settings.get("registration_enabled", True):
+        raise auth_http_error(
+            403,
+            "registration_disabled",
+            "Регистрация новых аккаунтов временно отключена администратором.",
+        )
+
     username = (payload.username or "").strip()
     password = payload.password or ""
 

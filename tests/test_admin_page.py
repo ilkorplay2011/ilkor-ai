@@ -389,6 +389,175 @@ class AdminAnalyticsBackendTests(unittest.TestCase):
                 self.assertIn("active_generations", body["portal"])
                 self.assertIn("max_concurrent_ollama", body["portal"])
 
+    def test_admin_unload_model_permissions_and_audit(self) -> None:
+        from backend.routes import admin as admin_route
+
+        create_user("unl_admin", hash_password("AdminPass123"), self.db_path)
+        create_user("unl_user", hash_password("UserPass123"), self.db_path)
+
+        called_models: list[str] = []
+
+        async def _fake_unload(_client, model_name: str):
+            called_models.append(model_name)
+            return {"unloaded": True, "model": model_name, "status_code": 200}
+
+        with TestClient(app_module.app) as client:
+            app_module.app.state.db_path = self.db_path
+            app_module.app.state.rate_limit_buckets = {}
+
+            # Гость -> 401
+            self.assertEqual(
+                client.post(
+                    "/api/admin/monitoring/unload-model",
+                    json={"model": "ilkor-ai-flash:latest"},
+                    headers={"Origin": "http://testserver"},
+                ).status_code,
+                401,
+            )
+
+            # Обычный пользователь -> 403
+            self._login(client, "unl_user", "UserPass123")
+            self.assertEqual(
+                client.post(
+                    "/api/admin/monitoring/unload-model",
+                    json={"model": "ilkor-ai-flash:latest"},
+                    headers={"Origin": "http://testserver"},
+                ).status_code,
+                403,
+            )
+
+            # Админ -> 200 + no-store + аудит-лог
+            self._login(client, "unl_admin", "AdminPass123")
+            with patch.object(admin_route, "unload_ollama_model", side_effect=_fake_unload):
+                r_ok = client.post(
+                    "/api/admin/monitoring/unload-model",
+                    json={"model": "ilkor-ai-flash:latest"},
+                    headers={"Origin": "http://testserver"},
+                )
+                self.assertEqual(r_ok.status_code, 200)
+                self.assertEqual(r_ok.headers.get("cache-control"), "no-store")
+                self.assertEqual(called_models, ["ilkor-ai-flash:latest"])
+
+            logs = client.get("/api/admin/logs?action=ollama_model_unload").json()["logs"]
+            self.assertEqual(len(logs), 1)
+            self.assertEqual(logs[0]["target_id"], "ilkor-ai-flash:latest")
+
+    def test_admin_revoke_sessions_and_reset_password_no_leak(self) -> None:
+        from backend.database import create_session, list_user_sessions
+
+        u_admin = create_user("rst_admin", hash_password("AdminPass123"), self.db_path)
+        u_victim = create_user("rst_victim", hash_password("OldPass12345"), self.db_path)
+        create_session(u_victim["id"], self.db_path, device_label="Chrome · Windows")
+        create_session(u_victim["id"], self.db_path, device_label="Safari · iPhone")
+
+        with TestClient(app_module.app) as client:
+            app_module.app.state.db_path = self.db_path
+            app_module.app.state.rate_limit_buckets = {}
+            self._login(client, u_admin["username"], "AdminPass123")
+
+            # 1. Отзыв всех сессий пользователя
+            r_rev = client.post(
+                f"/api/admin/users/{u_victim['id']}/revoke-sessions",
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_rev.status_code, 200)
+            self.assertEqual(r_rev.headers.get("cache-control"), "no-store")
+            self.assertEqual(r_rev.json()["revoked_count"], 2)
+            self.assertEqual(list_user_sessions(u_victim["id"], None, self.db_path), [])
+
+            # 2. Нельзя сбросить собственный пароль через админ-кнопку -> 400
+            r_self = client.post(
+                f"/api/admin/users/{u_admin['id']}/reset-password",
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_self.status_code, 400)
+
+            # 3. Сброс пароля пользователю + проверка отсутствия утечки в логах
+            create_session(u_victim["id"], self.db_path, device_label="Edge · Windows")
+            r_rst = client.post(
+                f"/api/admin/users/{u_victim['id']}/reset-password",
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_rst.status_code, 200)
+            self.assertEqual(r_rst.headers.get("cache-control"), "no-store")
+            temp_pw = r_rst.json()["temporary_password"]
+            self.assertGreaterEqual(len(temp_pw), 12)
+            self.assertEqual(list_user_sessions(u_victim["id"], None, self.db_path), [])
+
+            # Пароль НЕ попал ни в admin_logs, ни в security_events
+            logs_raw = json.dumps(client.get("/api/admin/logs").json())
+            sec_raw = json.dumps(client.get("/api/admin/security-events").json())
+            self.assertNotIn(temp_pw, logs_raw)
+            self.assertNotIn(temp_pw, sec_raw)
+
+            # Старый пароль больше не работает, временный работает
+            r_old = client.post(
+                "/api/auth/login",
+                json={"username": "rst_victim", "password": "OldPass12345"},
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_old.status_code, 401)
+            r_new = client.post(
+                "/api/auth/login",
+                json={"username": "rst_victim", "password": temp_pw},
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_new.status_code, 200)
+
+    def test_portal_settings_registration_toggle_and_announcement_banner(self) -> None:
+        create_user("cfg_admin", hash_password("AdminPass123"), self.db_path)
+        create_user("cfg_user", hash_password("UserPass123"), self.db_path)
+
+        with TestClient(app_module.app) as client:
+            app_module.app.state.db_path = self.db_path
+            app_module.app.state.rate_limit_buckets = {}
+
+            # Гость и user не имеют доступа к /api/admin/settings/portal
+            self.assertEqual(client.get("/api/admin/settings/portal").status_code, 401)
+            self._login(client, "cfg_user", "UserPass123")
+            self.assertEqual(client.get("/api/admin/settings/portal").status_code, 403)
+
+            # Админ отключает регистрацию и задаёт баннер
+            self._login(client, "cfg_admin", "AdminPass123")
+            r_upd = client.patch(
+                "/api/admin/settings/portal",
+                json={
+                    "registration_enabled": False,
+                    "announcement_banner": "Maintenance at 03:00 UTC",
+                },
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_upd.status_code, 200)
+            self.assertEqual(r_upd.headers.get("cache-control"), "no-store")
+
+            # Публичный /api/auth/status отдаёт флаг и баннер
+            st = client.get("/api/auth/status").json()
+            self.assertFalse(st["registration_enabled"])
+            self.assertEqual(st["announcement_banner"], "Maintenance at 03:00 UTC")
+
+            # Попытка регистрации заблокирована (403 registration_disabled)
+            r_reg_blocked = client.post(
+                "/api/auth/register",
+                json={"username": "blocked_newbie", "password": "NewUser123"},
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_reg_blocked.status_code, 403)
+            self.assertEqual(r_reg_blocked.json().get("error_code"), "registration_disabled")
+
+            # Включаем регистрацию обратно -> снова 201
+            r_reopen = client.patch(
+                "/api/admin/settings/portal",
+                json={"registration_enabled": True, "announcement_banner": ""},
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_reopen.status_code, 200)
+            r_reg_ok = client.post(
+                "/api/auth/register",
+                json={"username": "allowed_newbie", "password": "NewUser123"},
+                headers={"Origin": "http://testserver"},
+            )
+            self.assertEqual(r_reg_ok.status_code, 201)
+
 
 if __name__ == "__main__":
     unittest.main()

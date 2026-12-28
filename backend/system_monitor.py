@@ -241,3 +241,34 @@ async def fetch_ollama_ps(client: httpx.AsyncClient | None) -> dict[str, Any]:
         return {"online": True, "models": models}
     except Exception:
         return {"online": False, "models": []}
+
+
+async def unload_ollama_model(
+    client: httpx.AsyncClient | None,
+    model_name: str,
+) -> dict[str, Any]:
+    """Выгружает указанную модель Ollama из RAM/VRAM через keep_alive=0."""
+    clean_name = str(model_name or "").strip()
+    if not clean_name or len(clean_name) > 200:
+        raise ValueError("invalid_model_name")
+    base_url = str(config.OLLAMA_BASE_URL or "http://127.0.0.1:11434").rstrip("/")
+    url = f"{base_url}/api/generate"
+    payload = {"model": clean_name, "keep_alive": 0}
+    try:
+        if client is not None:
+            resp = await client.post(url, json=payload, timeout=5.0)
+        else:
+            async with httpx.AsyncClient(timeout=5.0) as tmp_client:
+                resp = await tmp_client.post(url, json=payload)
+        return {
+            "unloaded": resp.status_code == 200,
+            "model": clean_name,
+            "status_code": resp.status_code,
+        }
+    except Exception as exc:
+        return {
+            "unloaded": False,
+            "model": clean_name,
+            "status_code": 0,
+            "error": str(exc),
+        }

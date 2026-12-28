@@ -1181,3 +1181,72 @@ def init_db(db_path: Path | str | None = None) -> Path | str:
     finally:
         conn.close()
     return target
+
+
+MAX_ANNOUNCEMENT_BANNER_LENGTH = 300
+
+
+def get_portal_settings(db_path: Path | str | None = None) -> dict[str, Any]:
+    """Читает глобальные настройки портала из app_settings (SQLite и PostgreSQL)."""
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            """
+            SELECT key, value
+            FROM app_settings
+            WHERE key IN ('registration_enabled', 'announcement_banner');
+            """
+        ).fetchall()
+    finally:
+        conn.close()
+
+    values = {str(r["key"]): str(r["value"]) for r in rows}
+    raw_reg = values.get("registration_enabled")
+    registration_enabled = True if raw_reg is None else raw_reg.strip().lower() not in ("0", "false", "no", "off")
+    announcement_banner = (values.get("announcement_banner") or "").strip()[:MAX_ANNOUNCEMENT_BANNER_LENGTH]
+    return {
+        "registration_enabled": registration_enabled,
+        "announcement_banner": announcement_banner,
+    }
+
+
+def update_portal_settings(
+    *,
+    registration_enabled: bool | object = _UNSET,
+    announcement_banner: str | None | object = _UNSET,
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Обновляет registration_enabled и announcement_banner в app_settings."""
+    now = _utc_now_iso()
+    conn = _connect(db_path)
+    try:
+        with conn:
+            if registration_enabled is not _UNSET:
+                val = "1" if bool(registration_enabled) else "0"
+                conn.execute(
+                    """
+                    INSERT INTO app_settings (key, value, updated_at)
+                    VALUES ('registration_enabled', ?, ?)
+                    ON CONFLICT (key) DO UPDATE SET
+                        value = excluded.value,
+                        updated_at = excluded.updated_at;
+                    """,
+                    (val, now),
+                )
+            if announcement_banner is not _UNSET:
+                clean_banner = str(announcement_banner or "").strip()
+                if len(clean_banner) > MAX_ANNOUNCEMENT_BANNER_LENGTH:
+                    raise ValueError("announcement_too_long")
+                conn.execute(
+                    """
+                    INSERT INTO app_settings (key, value, updated_at)
+                    VALUES ('announcement_banner', ?, ?)
+                    ON CONFLICT (key) DO UPDATE SET
+                        value = excluded.value,
+                        updated_at = excluded.updated_at;
+                    """,
+                    (clean_banner, now),
+                )
+    finally:
+        conn.close()
+    return get_portal_settings(db_path)

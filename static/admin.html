@@ -300,6 +300,7 @@
                     <th data-i18n="admin_page.monitoring.col_size">Total Size</th>
                     <th data-i18n="admin_page.monitoring.col_vram">VRAM</th>
                     <th data-i18n="admin_page.monitoring.col_keep_alive">Keep-Alive</th>
+                    <th data-i18n="admin_page.col_actions">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="ap-mon-ps-tbody"></tbody>
@@ -410,6 +411,33 @@
 
         <!-- SECTION 3: PROMOS & LIMITS -->
         <section id="section-promos" class="admin-section hidden" data-section="promos">
+          <!-- Global Portal Switches -->
+          <div class="admin-card">
+            <div class="admin-card-head">
+              <h2 class="admin-card-title" data-i18n="admin_page.portal.title">Portal Settings</h2>
+            </div>
+            <form id="ap-portal-settings-form" class="admin-portal-form">
+              <label class="admin-checkbox">
+                <input id="ap-portal-reg-enabled" type="checkbox" checked />
+                <span data-i18n="admin_page.portal.registration_enabled">Allow new user registrations</span>
+              </label>
+              <label class="admin-field">
+                <span data-i18n="admin_page.portal.banner_label">Global announcement banner (leave blank to hide, max 300 chars)</span>
+                <input
+                  id="ap-portal-banner"
+                  type="text"
+                  maxlength="300"
+                  class="admin-input"
+                  placeholder="e.g. Scheduled model update at 03:00 UTC"
+                  data-i18n-placeholder="admin_page.portal.banner_placeholder"
+                />
+              </label>
+              <div class="admin-form-actions">
+                <button type="submit" class="admin-btn admin-btn-primary" data-i18n="admin_page.save">Save</button>
+              </div>
+            </form>
+          </div>
+
           <div class="admin-card">
             <div class="admin-card-head">
               <h2 class="admin-card-title" data-i18n="admin.limits_title">Daily model limits by plan (-1 = unlimited):</h2>
@@ -561,6 +589,10 @@
                 <option value="limits_update" data-i18n="admin.logs_action_limits_update">Global limits</option>
                 <option value="promo_create" data-i18n="admin.logs_action_promo_create">Promo created</option>
                 <option value="promo_delete" data-i18n="admin.logs_action_promo_delete">Promo deleted</option>
+                <option value="ollama_model_unload" data-i18n="admin.logs_action_ollama_model_unload">Model unloaded</option>
+                <option value="user_sessions_revoke" data-i18n="admin.logs_action_user_sessions_revoke">Sessions revoked</option>
+                <option value="user_password_reset" data-i18n="admin.logs_action_user_password_reset">Password reset</option>
+                <option value="portal_settings_update" data-i18n="admin.logs_action_portal_settings_update">Portal settings</option>
               </select>
               <button id="ap-audit-refresh-btn" type="button" class="admin-btn admin-btn-secondary" data-i18n="admin.refresh">Refresh</button>
             </div>
@@ -764,6 +796,22 @@
               <input id="ap-edit-allow-files" type="checkbox" />
               <span data-i18n="admin.perm_files">File upload & analysis</span>
             </label>
+          </div>
+        </div>
+
+        <!-- Security Actions (Sessions & Temporary Password Reset) -->
+        <div class="admin-modal-section">
+          <h3 class="admin-modal-section-title" data-i18n="admin_page.user_sec.heading">Account Security Actions</h3>
+          <div class="admin-quick-btn-row">
+            <button id="ap-edit-revoke-sessions" type="button" class="admin-btn admin-btn-secondary admin-btn-sm" data-i18n="admin_page.user_sec.revoke_sessions_btn">Revoke All Sessions</button>
+            <button id="ap-edit-reset-password" type="button" class="admin-btn admin-btn-danger admin-btn-sm" data-i18n="admin_page.user_sec.reset_password_btn">Reset Password</button>
+          </div>
+          <div id="ap-temp-password-box" class="admin-temp-pw-box hidden">
+            <div class="admin-temp-pw-hint" data-i18n="admin_page.user_sec.temp_pw_hint">Temporary password (shown once — copy and share securely):</div>
+            <div class="admin-temp-pw-row">
+              <code id="ap-temp-password-value" class="admin-temp-pw-code"></code>
+              <button id="ap-temp-password-copy" type="button" class="admin-btn admin-btn-secondary admin-btn-sm" data-i18n="admin.copy">Copy</button>
+            </div>
           </div>
         </div>
 

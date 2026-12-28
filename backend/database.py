@@ -79,9 +79,11 @@ from backend.db.core import (
     _utc_now_iso,
     close_pg_pools,
     get_connection,
+    get_portal_settings,
     hash_session_token,
     init_db,
     init_pg_pool,
+    update_portal_settings,
 )
 from backend.db.memory import (
     add_memory_fact,

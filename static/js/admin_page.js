@@ -481,15 +481,16 @@
       if (!running.length) {
         const trEl = document.createElement("tr");
         const td = document.createElement("td");
-        td.colSpan = 4;
+        td.colSpan = 5;
         td.textContent = tr("admin_page.monitoring.no_running_models");
         trEl.appendChild(td);
         psTbody.appendChild(trEl);
       } else {
         running.forEach((m) => {
           const trEl = document.createElement("tr");
+          const modelName = String(m.name || "unknown");
           const cells = [
-            String(m.name || "unknown"),
+            modelName,
             formatBytes(m.size),
             formatBytes(m.size_vram),
             m.remaining_seconds !== null && m.remaining_seconds !== undefined
@@ -503,6 +504,14 @@
             td.textContent = val;
             trEl.appendChild(td);
           });
+          const tdAct = document.createElement("td");
+          const unloadBtn = document.createElement("button");
+          unloadBtn.type = "button";
+          unloadBtn.className = "admin-btn admin-btn-danger admin-btn-sm";
+          unloadBtn.textContent = tr("admin_page.monitoring.unload_btn");
+          unloadBtn.addEventListener("click", () => unloadOllamaModelUI(modelName, unloadBtn));
+          tdAct.appendChild(unloadBtn);
+          trEl.appendChild(tdAct);
           psTbody.appendChild(trEl);
         });
       }
@@ -541,6 +550,24 @@
           installedBox.appendChild(pill);
         });
       }
+    }
+  }
+
+  async function unloadOllamaModelUI(modelName, btnEl) {
+    const ok = window.confirm(tr("admin_page.monitoring.unload_confirm", { model: modelName }));
+    if (!ok) return;
+    if (btnEl) btnEl.disabled = true;
+    try {
+      await apiJson("/api/admin/monitoring/unload-model", {
+        method: "POST",
+        body: JSON.stringify({ model: modelName }),
+      });
+      showToast(tr("admin_page.monitoring.unload_ok", { model: modelName }));
+      loadMonitoring();
+    } catch (err) {
+      showToast((err && err.message) || tr("admin_page.monitoring.unload_err"), true);
+    } finally {
+      if (btnEl) btnEl.disabled = false;
     }
   }
 
@@ -1218,6 +1245,18 @@
     if (blockBtn) {
       blockBtn.textContent = u.is_blocked ? tr("admin.unblock_account") : tr("admin.block_account");
     }
+    const resetPwBtn = $("ap-edit-reset-password");
+    if (resetPwBtn) {
+      resetPwBtn.disabled = Boolean(myId !== null && u.id === myId);
+    }
+    hideTempPasswordBox();
+  }
+
+  function hideTempPasswordBox() {
+    const box = $("ap-temp-password-box");
+    const valEl = $("ap-temp-password-value");
+    if (valEl) valEl.textContent = "";
+    if (box) box.classList.add("hidden");
   }
 
   async function openUserEditModal(userId) {
@@ -1232,9 +1271,55 @@
   }
 
   function closeUserEditModal() {
+    hideTempPasswordBox();
     state.editingUser = null;
     const modal = $("ap-user-modal");
     if (modal) modal.classList.add("hidden");
+  }
+
+  async function revokeEditingUserSessions() {
+    const target = state.editingUser;
+    if (!target) return;
+    const ok = window.confirm(
+      tr("admin_page.user_sec.revoke_confirm", { username: target.username })
+    );
+    if (!ok) return;
+    try {
+      const data = await apiJson(
+        `/api/admin/users/${encodeURIComponent(target.id)}/revoke-sessions`,
+        { method: "POST" }
+      );
+      showToast(
+        tr("admin_page.user_sec.revoke_ok", {
+          username: target.username,
+          count: Number(data.revoked_count || 0),
+        })
+      );
+    } catch (err) {
+      showToast((err && err.message) || tr("admin_page.load_err"), true);
+    }
+  }
+
+  async function resetEditingUserPassword() {
+    const target = state.editingUser;
+    if (!target) return;
+    const ok = window.confirm(
+      tr("admin_page.user_sec.reset_pw_confirm", { username: target.username })
+    );
+    if (!ok) return;
+    try {
+      const data = await apiJson(
+        `/api/admin/users/${encodeURIComponent(target.id)}/reset-password`,
+        { method: "POST" }
+      );
+      const box = $("ap-temp-password-box");
+      const valEl = $("ap-temp-password-value");
+      if (valEl) valEl.textContent = String(data.temporary_password || "");
+      if (box) box.classList.remove("hidden");
+      showToast(tr("admin_page.user_sec.reset_pw_ok", { username: target.username }));
+    } catch (err) {
+      showToast((err && err.message) || tr("admin_page.load_err"), true);
+    }
   }
 
   async function applyQuickSubscription(action) {
@@ -1413,16 +1498,46 @@
 
   async function loadLimitsAndPromos() {
     try {
-      const [overview, promosRes] = await Promise.all([
+      const [overview, promosRes, portalRes] = await Promise.all([
         apiJson("/api/admin/overview"),
         apiJson("/api/admin/promos"),
+        apiJson("/api/admin/settings/portal"),
       ]);
       state.overviewData = overview;
       if (overview && overview.global_limits) populateLimitsForm(overview.global_limits);
       state.promosData = promosRes.promos || [];
       renderPromosTable();
+      if (portalRes && portalRes.settings) populatePortalSettingsForm(portalRes.settings);
     } catch (err) {
       showToast((err && err.message) || tr("admin.err_load_promos"), true);
+    }
+  }
+
+  function populatePortalSettingsForm(settings) {
+    if (!settings) return;
+    const regEl = $("ap-portal-reg-enabled");
+    const banEl = $("ap-portal-banner");
+    if (regEl) regEl.checked = settings.registration_enabled !== false;
+    if (banEl) banEl.value = String(settings.announcement_banner || "");
+  }
+
+  async function submitPortalSettingsForm(event) {
+    event.preventDefault();
+    const regEl = $("ap-portal-reg-enabled");
+    const banEl = $("ap-portal-banner");
+    const payload = {
+      registration_enabled: regEl ? Boolean(regEl.checked) : true,
+      announcement_banner: banEl ? banEl.value.trim() : "",
+    };
+    try {
+      const data = await apiJson("/api/admin/settings/portal", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      if (data && data.settings) populatePortalSettingsForm(data.settings);
+      showToast(tr("admin_page.portal.saved_ok"));
+    } catch (err) {
+      showToast((err && err.message) || tr("admin_page.load_err"), true);
     }
   }
 
@@ -1881,6 +1996,16 @@
     if ($("ap-user-modal-form")) $("ap-user-modal-form").addEventListener("submit", submitUserEditForm);
     if ($("ap-edit-reset-quota")) $("ap-edit-reset-quota").addEventListener("click", resetEditingUserQuota);
     if ($("ap-edit-toggle-block")) $("ap-edit-toggle-block").addEventListener("click", toggleEditingUserBlock);
+    if ($("ap-edit-revoke-sessions")) $("ap-edit-revoke-sessions").addEventListener("click", revokeEditingUserSessions);
+    if ($("ap-edit-reset-password")) $("ap-edit-reset-password").addEventListener("click", resetEditingUserPassword);
+    if ($("ap-temp-password-copy")) {
+      $("ap-temp-password-copy").addEventListener("click", async () => {
+        const val = ($("ap-temp-password-value") && $("ap-temp-password-value").textContent) || "";
+        if (!val) return;
+        const ok = await copyToClipboard(val);
+        showToast(ok ? tr("admin_page.user_sec.temp_pw_copied") : tr("admin.toast_promo_copy_err"), !ok);
+      });
+    }
     document.querySelectorAll("[data-ap-quick-sub]").forEach((btn) => {
       btn.addEventListener("click", () => applyQuickSubscription(btn.dataset.apQuickSub));
     });
@@ -1890,7 +2015,8 @@
       });
     }
 
-    // Promos & Limits
+    // Promos, Limits & Portal Settings
+    if ($("ap-portal-settings-form")) $("ap-portal-settings-form").addEventListener("submit", submitPortalSettingsForm);
     if ($("ap-limits-form")) $("ap-limits-form").addEventListener("submit", submitLimitsForm);
     if ($("ap-promo-gen-btn")) $("ap-promo-gen-btn").addEventListener("click", generateRandomPromoCode);
     if ($("ap-promo-create-form")) $("ap-promo-create-form").addEventListener("submit", submitCreatePromo);

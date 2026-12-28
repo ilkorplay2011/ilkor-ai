@@ -485,6 +485,48 @@ body {
   gap: 8px;
 }
 
+.admin-portal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.admin-temp-pw-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--search-warning-bg);
+  border: 1px solid var(--search-warning-border);
+  color: var(--search-warning-text);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-temp-pw-hint {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.admin-temp-pw-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.admin-temp-pw-code {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  user-select: all;
+}
+
 /* --- Controls, Forms & Buttons --- */
 .admin-toolbar {
   display: flex;

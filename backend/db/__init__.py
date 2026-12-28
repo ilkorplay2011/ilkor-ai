@@ -46,9 +46,11 @@ from backend.db.chats import (
 from backend.db.core import (
     close_pg_pools,
     get_connection,
+    get_portal_settings,
     hash_session_token,
     init_db,
     init_pg_pool,
+    update_portal_settings,
 )
 from backend.db.memory import (
     add_memory_fact,
@@ -110,9 +112,11 @@ __all__ = [
     # core
     "close_pg_pools",
     "get_connection",
+    "get_portal_settings",
     "hash_session_token",
     "init_db",
     "init_pg_pool",
+    "update_portal_settings",
     # analytics & audit
     "get_admin_analytics",
     "get_admin_logs",

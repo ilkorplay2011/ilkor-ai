@@ -652,12 +652,20 @@ async function bootstrap() {
   try {
     const auth = await apiJson("/api/auth/status");
     state.hasUsers = Boolean(auth.has_users);
+    state.registrationEnabled = auth.registration_enabled !== false;
+    const bannerEl = document.getElementById("portal-announcement-banner");
+    if (bannerEl) {
+      const bannerText = String(auth.announcement_banner || "").trim();
+      bannerEl.textContent = bannerText;
+      bannerEl.classList.toggle("hidden", !bannerText);
+    }
     if (auth.authenticated && auth.user) {
       state.user = auth.user;
       renderAccountCard();
       await Promise.all([initializeChats(), loadMemoryFacts()]);
     } else {
-      openAuthModal(state.hasUsers ? "login" : "register");
+      const initialTab = !state.hasUsers ? "register" : "login";
+      openAuthModal(initialTab);
       if (auth.blocked) {
         showAuthError("account_blocked");
       }
