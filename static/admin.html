@@ -120,6 +120,7 @@
         </div>
 
         <div class="admin-topbar-right">
+          <span id="ap-feedback-meta" class="admin-muted-badge hidden"></span>
           <button
             id="ap-export-feedback-btn"
             class="admin-btn admin-btn-secondary"
@@ -134,6 +135,13 @@
             </svg>
             <span data-i18n="admin.export_feedback_btn">feedback.jsonl</span>
           </button>
+
+          <button
+            id="ap-refresh-btn"
+            class="admin-btn admin-btn-secondary"
+            type="button"
+            data-i18n="admin.refresh"
+          >Refresh</button>
 
           <select id="ap-theme-select" class="admin-select admin-select-compact" aria-label="Theme" data-i18n-aria-label="admin_page.theme_aria">
             <option value="cream">Cream</option>
@@ -336,6 +344,31 @@
                     <input id="ap-limit-pro-pro" type="number" class="admin-input" min="-1" max="100000" required />
                   </label>
                 </div>
+                <div class="admin-limits-subheading" data-i18n="admin.limits_secondary_title">
+                  Secondary models (-1 = unlimited)
+                </div>
+                <div class="admin-limits-row admin-limits-row-secondary">
+                  <span class="admin-tier-badge">Free</span>
+                  <label class="admin-field">
+                    <span>Ilkor 1.0 Flash-Lite</span>
+                    <input id="ap-limit-free-lite-10" type="number" class="admin-input" min="-1" max="100000" required />
+                  </label>
+                  <label class="admin-field">
+                    <span>Ilkor Vision</span>
+                    <input id="ap-limit-free-vision" type="number" class="admin-input" min="-1" max="100000" required />
+                  </label>
+                </div>
+                <div class="admin-limits-row admin-limits-row-secondary">
+                  <span class="admin-tier-badge admin-tier-pro">Pro</span>
+                  <label class="admin-field">
+                    <span>Ilkor 1.0 Flash-Lite</span>
+                    <input id="ap-limit-pro-lite-10" type="number" class="admin-input" min="-1" max="100000" required />
+                  </label>
+                  <label class="admin-field">
+                    <span>Ilkor Vision</span>
+                    <input id="ap-limit-pro-vision" type="number" class="admin-input" min="-1" max="100000" required />
+                  </label>
+                </div>
               </div>
               <div class="admin-form-actions">
                 <button type="submit" class="admin-btn admin-btn-primary" data-i18n="admin.limits_apply">Apply Limits</button>
@@ -353,16 +386,36 @@
                 <option value="exhausted" data-i18n="admin_page.promos_filter_exhausted">Exhausted</option>
               </select>
             </div>
-            <form id="ap-promo-create-form" class="admin-promo-form">
-              <input id="ap-promo-code" type="text" class="admin-input" placeholder="Code (optional)" data-i18n-placeholder="admin_page.promo_code_placeholder" />
-              <button id="ap-promo-gen-btn" type="button" class="admin-btn admin-btn-secondary" data-i18n="admin_page.promo_gen_btn">Generate</button>
-              <select id="ap-promo-plan" class="admin-select">
-                <option value="pro">PRO</option>
-                <option value="free">FREE</option>
-              </select>
-              <input id="ap-promo-days" type="number" class="admin-input" min="1" max="3650" value="30" placeholder="Days" data-i18n-placeholder="admin_page.promo_days_placeholder" />
-              <input id="ap-promo-uses" type="number" class="admin-input" min="1" max="100000" value="1" placeholder="Max uses" data-i18n-placeholder="admin_page.promo_uses_placeholder" />
-              <button type="submit" class="admin-btn admin-btn-primary" data-i18n="admin_page.promo_create_btn">Create Promo</button>
+            <form id="ap-promo-create-form" class="admin-promo-form-grid">
+              <label class="admin-field">
+                <span data-i18n="admin.promo_code_label">Code (blank = auto-generate)</span>
+                <div class="admin-promo-code-row">
+                  <input id="ap-promo-code" type="text" class="admin-input" maxlength="40" placeholder="ILKOR-PRO-30" />
+                  <button id="ap-promo-gen-btn" type="button" class="admin-btn admin-btn-secondary" data-i18n="admin.promo_generate">Generate</button>
+                </div>
+              </label>
+              <label class="admin-field">
+                <span data-i18n="admin.promo_plan_label">Plan</span>
+                <select id="ap-promo-plan" class="admin-select">
+                  <option value="pro" selected>Ilkor Pro</option>
+                  <option value="free">Free</option>
+                </select>
+              </label>
+              <label class="admin-field">
+                <span data-i18n="admin.promo_days_label">Subscription days (blank = permanent)</span>
+                <input id="ap-promo-days" type="number" class="admin-input" min="1" max="3650" value="30" />
+              </label>
+              <label class="admin-field">
+                <span data-i18n="admin.promo_max_uses_label">Max redemptions</span>
+                <input id="ap-promo-uses" type="number" class="admin-input" min="1" max="100000" value="10" required />
+              </label>
+              <label class="admin-field">
+                <span data-i18n="admin.promo_expires_label">Code expiration (optional)</span>
+                <input id="ap-promo-expires" type="datetime-local" class="admin-input" />
+              </label>
+              <div class="admin-promo-submit-cell">
+                <button type="submit" class="admin-btn admin-btn-primary" data-i18n="admin.promo_create_btn">Create Promo Code</button>
+              </div>
             </form>
 
             <div class="admin-table-wrap">
@@ -371,6 +424,7 @@
                   <tr>
                     <th data-i18n="admin_page.col_promo_code">Code</th>
                     <th data-i18n="admin_page.col_plan">Plan</th>
+                    <th data-i18n="admin_page.col_status">Status</th>
                     <th data-i18n="admin_page.col_promo_duration">Duration</th>
                     <th data-i18n="admin_page.col_promo_uses">Used / Max</th>
                     <th data-i18n="admin_page.col_promo_expires">Expires</th>
@@ -393,19 +447,20 @@
           <!-- Audit Logs Panel -->
           <div id="ap-logs-audit-panel" class="admin-card">
             <div class="admin-toolbar">
-              <input id="ap-audit-search" type="search" class="admin-input admin-search-input" placeholder="Search admin logs..." data-i18n-placeholder="admin_page.audit_search_placeholder" />
+              <input id="ap-audit-search" type="search" class="admin-input admin-search-input" placeholder="Search admin logs..." data-i18n-placeholder="admin.logs_search_placeholder" />
               <select id="ap-audit-action" class="admin-select">
                 <option value="" data-i18n="admin.logs_action_all">All actions</option>
-                <option value="user_update">user_update</option>
-                <option value="user_role_update">user_role_update</option>
-                <option value="user_quota_update">user_quota_update</option>
-                <option value="user_quota_reset">user_quota_reset</option>
-                <option value="user_ban">user_ban</option>
-                <option value="user_unban">user_unban</option>
-                <option value="limits_update">limits_update</option>
-                <option value="promo_create">promo_create</option>
-                <option value="promo_delete">promo_delete</option>
+                <option value="user_role_update" data-i18n="admin.logs_action_user_role_update">Role change</option>
+                <option value="user_update" data-i18n="admin.logs_action_user_update">User update</option>
+                <option value="user_quota_update" data-i18n="admin.logs_action_user_quota_update">User quota update</option>
+                <option value="user_quota_reset" data-i18n="admin.logs_action_user_quota_reset">Quota reset</option>
+                <option value="user_ban" data-i18n="admin.logs_action_user_ban">User block</option>
+                <option value="user_unban" data-i18n="admin.logs_action_user_unban">User unblock</option>
+                <option value="limits_update" data-i18n="admin.logs_action_limits_update">Global limits</option>
+                <option value="promo_create" data-i18n="admin.logs_action_promo_create">Promo created</option>
+                <option value="promo_delete" data-i18n="admin.logs_action_promo_delete">Promo deleted</option>
               </select>
+              <button id="ap-audit-refresh-btn" type="button" class="admin-btn admin-btn-secondary" data-i18n="admin.refresh">Refresh</button>
             </div>
 
             <div class="admin-table-wrap">
@@ -475,64 +530,149 @@
     </div>
   </div>
 
-  <!-- User Edit Modal -->
+  <!-- User Edit Modal (full parity with legacy admin user card) -->
   <div id="ap-user-modal" class="admin-modal hidden" role="dialog" aria-modal="true" aria-labelledby="ap-user-modal-title">
-    <div class="admin-modal-card">
+    <div class="admin-modal-card admin-modal-card-wide">
       <div class="admin-modal-head">
-        <h2 id="ap-user-modal-title" class="admin-modal-title" data-i18n="admin_page.edit_user_title">Edit User</h2>
+        <div class="admin-modal-title-wrap">
+          <h2 id="ap-user-modal-title" class="admin-modal-title" data-i18n="admin_page.edit_user_title">Edit User</h2>
+          <div id="ap-user-modal-badges" class="admin-modal-badges"></div>
+        </div>
         <button id="ap-user-modal-close" type="button" class="admin-icon-btn" aria-label="Close" data-i18n-aria-label="admin_page.close">&times;</button>
       </div>
       <form id="ap-user-modal-form" class="admin-modal-body">
         <input id="ap-edit-user-id" type="hidden" />
-        <div class="admin-form-grid">
-          <label class="admin-field">
-            <span data-i18n="admin_page.col_role">Role</span>
-            <select id="ap-edit-role" class="admin-select">
-              <option value="user">user</option>
-              <option value="admin">admin</option>
-            </select>
-          </label>
-          <label class="admin-field">
-            <span data-i18n="admin_page.col_plan">Plan</span>
-            <select id="ap-edit-plan" class="admin-select">
-              <option value="free">free</option>
-              <option value="pro">pro</option>
-            </select>
-          </label>
-          <label class="admin-field">
-            <span data-i18n="admin_page.edit_extend_days">Extend Pro (days)</span>
-            <input id="ap-edit-extend-days" type="number" class="admin-input" min="1" max="3650" placeholder="e.g. 30" />
-          </label>
-          <label class="admin-field">
-            <span data-i18n="admin_page.edit_custom_limit">Custom daily limit</span>
-            <input id="ap-edit-custom-limit" type="number" class="admin-input" min="-1" max="100000" placeholder="Default" />
-          </label>
+
+        <!-- User Metadata & Activity Stats -->
+        <div class="admin-user-stats-grid">
+          <div class="admin-stat-mini">
+            <span class="admin-kpi-label" data-i18n="admin.detail_created">Registered</span>
+            <strong id="ap-detail-created">—</strong>
+          </div>
+          <div class="admin-stat-mini">
+            <span class="admin-kpi-label" data-i18n="admin.detail_active">Last active</span>
+            <strong id="ap-detail-active">—</strong>
+          </div>
+          <div class="admin-stat-mini">
+            <span class="admin-kpi-label" data-i18n="admin.detail_msgs">Messages (today / total)</span>
+            <strong id="ap-detail-msgs">—</strong>
+          </div>
+          <div class="admin-stat-mini">
+            <span class="admin-kpi-label" data-i18n="admin.detail_chats">Chats</span>
+            <strong id="ap-detail-chats">—</strong>
+          </div>
+          <div class="admin-stat-mini">
+            <span class="admin-kpi-label" data-i18n="admin.detail_sub">Subscription</span>
+            <strong id="ap-detail-sub">—</strong>
+          </div>
+          <div class="admin-stat-mini">
+            <span class="admin-kpi-label" data-i18n="admin.detail_device">Device</span>
+            <strong id="ap-detail-device">—</strong>
+          </div>
         </div>
 
-        <div class="admin-checkbox-row">
-          <label class="admin-checkbox">
-            <input id="ap-edit-allow-pro" type="checkbox" />
-            <span data-i18n="admin_page.edit_allow_pro">Allow Pro models</span>
-          </label>
-          <label class="admin-checkbox">
-            <input id="ap-edit-allow-search" type="checkbox" />
-            <span data-i18n="admin_page.edit_allow_search">Allow Web Search</span>
-          </label>
-          <label class="admin-checkbox">
-            <input id="ap-edit-allow-files" type="checkbox" />
-            <span data-i18n="admin_page.edit_allow_files">Allow File Upload</span>
-          </label>
-          <label class="admin-checkbox">
-            <input id="ap-edit-blocked" type="checkbox" />
-            <span data-i18n="admin_page.edit_blocked">Blocked</span>
-          </label>
+        <!-- Per-Model Usage Today -->
+        <div class="admin-modal-section">
+          <h3 class="admin-modal-section-title" data-i18n="admin.model_usage_heading">Today's usage by model</h3>
+          <div id="ap-detail-model-usage" class="admin-model-usage-grid"></div>
+        </div>
+
+        <!-- Subscription & Quick Actions -->
+        <div class="admin-modal-section">
+          <h3 class="admin-modal-section-title" data-i18n="admin.sub_section_heading">Subscription & Expiration</h3>
+          <div class="admin-quick-btn-row">
+            <button type="button" class="admin-btn admin-btn-secondary admin-btn-sm" data-ap-quick-sub="plus7" data-i18n="admin.quick_plus7">+7 days</button>
+            <button type="button" class="admin-btn admin-btn-secondary admin-btn-sm" data-ap-quick-sub="plus30" data-i18n="admin.quick_plus30">+30 days</button>
+            <button type="button" class="admin-btn admin-btn-secondary admin-btn-sm" data-ap-quick-sub="plus365" data-i18n="admin.quick_plus365">+1 year</button>
+            <button type="button" class="admin-btn admin-btn-secondary admin-btn-sm" data-ap-quick-sub="permanent" data-i18n="admin.quick_permanent">Permanent (no expiry)</button>
+            <button type="button" class="admin-btn admin-btn-danger admin-btn-sm" data-ap-quick-sub="free" data-i18n="admin.quick_free">Reset to Free</button>
+          </div>
+          <div class="admin-form-grid">
+            <label class="admin-field">
+              <span data-i18n="admin.promo_plan_label">Plan</span>
+              <select id="ap-edit-plan" class="admin-select">
+                <option value="free" data-i18n="admin.plan_free_opt">Free (base)</option>
+                <option value="pro">Ilkor Pro</option>
+              </select>
+            </label>
+            <label class="admin-field">
+              <span data-i18n="admin.expires_exact_label">Exact expiration date (blank = permanent for Pro)</span>
+              <input id="ap-edit-expires" type="datetime-local" class="admin-input" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Role, Email & Per-Model Custom Limits -->
+        <div class="admin-modal-section">
+          <h3 class="admin-modal-section-title" data-i18n="admin.role_section_heading">Role, Profile & Limits</h3>
+          <div class="admin-form-grid">
+            <label class="admin-field">
+              <span data-i18n="admin.role_label">Role</span>
+              <select id="ap-edit-role" class="admin-select">
+                <option value="user" data-i18n="admin.role_user_opt">User (user)</option>
+                <option value="admin" data-i18n="admin.role_admin_opt">Administrator (admin)</option>
+              </select>
+            </label>
+            <label class="admin-field">
+              <span data-i18n="admin.email_label">Email (optional)</span>
+              <input id="ap-edit-email" type="email" maxlength="120" class="admin-input" placeholder="user@example.com" />
+            </label>
+          </div>
+
+          <div class="admin-field">
+            <span data-i18n="admin.custom_limits_label">Custom model limits (blank = plan default, -1 = unlimited)</span>
+            <div class="admin-custom-limits-grid">
+              <label class="admin-field">
+                <span>1.5 Lite</span>
+                <input id="ap-edit-custom-lite" type="number" class="admin-input" min="-1" max="100000" placeholder="Plan" data-i18n-placeholder="admin.custom_limit_placeholder" />
+              </label>
+              <label class="admin-field">
+                <span>1.5 Flash</span>
+                <input id="ap-edit-custom-flash" type="number" class="admin-input" min="-1" max="100000" placeholder="Plan" data-i18n-placeholder="admin.custom_limit_placeholder" />
+              </label>
+              <label class="admin-field">
+                <span>1.0 Pro</span>
+                <input id="ap-edit-custom-pro" type="number" class="admin-input" min="-1" max="100000" placeholder="Plan" data-i18n-placeholder="admin.custom_limit_placeholder" />
+              </label>
+              <label class="admin-field">
+                <span>1.0 Lite</span>
+                <input id="ap-edit-custom-lite-10" type="number" class="admin-input" min="-1" max="100000" placeholder="Plan" data-i18n-placeholder="admin.custom_limit_placeholder" />
+              </label>
+              <label class="admin-field">
+                <span>Vision</span>
+                <input id="ap-edit-custom-vision" type="number" class="admin-input" min="-1" max="100000" placeholder="Plan" data-i18n-placeholder="admin.custom_limit_placeholder" />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Permissions -->
+        <div class="admin-modal-section">
+          <h3 class="admin-modal-section-title" data-i18n="admin.permissions_heading">Feature Permissions</h3>
+          <div class="admin-checkbox-row">
+            <label class="admin-checkbox">
+              <input id="ap-edit-allow-pro" type="checkbox" />
+              <span data-i18n="admin.perm_pro">Access to Ilkor AI 1.0 Pro (and Think mode)</span>
+            </label>
+            <label class="admin-checkbox">
+              <input id="ap-edit-allow-search" type="checkbox" />
+              <span data-i18n="admin.perm_web">Access to Web Search (RAG / targeted search)</span>
+            </label>
+            <label class="admin-checkbox">
+              <input id="ap-edit-allow-files" type="checkbox" />
+              <span data-i18n="admin.perm_files">File upload & analysis</span>
+            </label>
+          </div>
         </div>
 
         <div class="admin-modal-footer">
-          <button id="ap-edit-reset-quota" type="button" class="admin-btn admin-btn-secondary" data-i18n="admin_page.edit_reset_quota">Reset Today Quota</button>
+          <div class="admin-modal-footer-left">
+            <button id="ap-edit-reset-quota" type="button" class="admin-btn admin-btn-secondary" data-i18n="admin.reset_daily_btn">Reset daily counters</button>
+            <button id="ap-edit-toggle-block" type="button" class="admin-btn admin-btn-danger" data-i18n="admin.block_account">Block Account</button>
+          </div>
           <div class="admin-modal-footer-right">
             <button id="ap-user-modal-cancel" type="button" class="admin-btn admin-btn-secondary" data-i18n="admin_page.cancel">Cancel</button>
-            <button type="submit" class="admin-btn admin-btn-primary" data-i18n="admin_page.save">Save</button>
+            <button type="submit" class="admin-btn admin-btn-primary" data-i18n="admin.save_changes">Save Changes</button>
           </div>
         </div>
       </form>

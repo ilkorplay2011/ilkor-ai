@@ -575,6 +575,92 @@ body {
   align-items: end;
 }
 
+.admin-limits-row-secondary {
+  grid-template-columns: 72px repeat(2, minmax(140px, 1fr));
+}
+
+.admin-limits-subheading {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-color);
+}
+
+.admin-promo-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.admin-promo-code-row {
+  display: flex;
+  gap: 8px;
+}
+
+.admin-promo-code-row .admin-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-promo-submit-cell {
+  display: flex;
+  align-items: flex-end;
+}
+
+.admin-row-actions-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.admin-badge-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--role-user-bg);
+  color: var(--role-user-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.admin-badge-pill.is-pro {
+  background: var(--pro-bg);
+  color: var(--pro-accent);
+  border: 1px solid var(--pro-border);
+}
+
+.admin-badge-pill.is-admin {
+  background: var(--role-admin-bg);
+  color: var(--role-admin-text);
+}
+
+.admin-badge-pill.is-blocked {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.admin-badge-pill.is-active {
+  background: var(--thumb-up-bg);
+  color: var(--thumb-up-active);
+}
+
+.admin-cell-sub {
+  display: block;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.admin-details-cell {
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .admin-tier-badge {
   display: inline-flex;
   align-items: center;
@@ -651,12 +737,118 @@ body {
 
 .admin-modal-card {
   width: 100%;
-  max-width: 520px;
+  max-width: 560px;
+  max-height: 92vh;
   background: var(--bg-modal);
   border: 1px solid var(--border-color);
   border-radius: 16px;
   box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
+}
+
+.admin-modal-card-wide {
+  max-width: 760px;
+}
+
+.admin-modal-title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-modal-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-modal-body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+}
+
+.admin-user-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.admin-stat-mini {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-stat-mini strong {
+  font-size: 13px;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.admin-modal-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-color);
+}
+
+.admin-modal-section-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.admin-model-usage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 8px;
+}
+
+.admin-model-usage-chip {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.admin-model-usage-chip strong {
+  color: var(--text-primary);
+  font-family: "JetBrains Mono", monospace;
+}
+
+.admin-quick-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-custom-limits-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.admin-modal-footer-left {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .admin-modal-head {
@@ -792,7 +984,11 @@ body {
   }
 
   .admin-limits-row,
-  .admin-promo-form {
+  .admin-limits-row-secondary,
+  .admin-promo-form,
+  .admin-promo-form-grid,
+  .admin-user-stats-grid,
+  .admin-custom-limits-grid {
     grid-template-columns: 1fr;
   }
 }
