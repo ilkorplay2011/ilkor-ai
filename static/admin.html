@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="cream">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title data-i18n="admin_page.doc_title">Ilkor AI — Admin & Analytics</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Synchronous theme & language bootstrap to prevent FOUC -->
+  <script>
+    (function () {
+      try {
+        var validThemes = { cream: 1, light: 1, dark: 1, midnight: 1, emerald: 1, nordic: 1, amethyst: 1 };
+        var savedTheme =
+          localStorage.getItem("ilkor_theme") ||
+          localStorage.getItem("ilkor_ai_theme_v1") ||
+          "cream";
+        if (!validThemes[savedTheme]) savedTheme = "cream";
+        document.documentElement.setAttribute("data-theme", savedTheme);
+
+        var savedLang = localStorage.getItem("ilkor_lang");
+        document.documentElement.lang =
+          savedLang === "ru" || savedLang === "ka" ? savedLang : "en";
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "cream");
+      }
+    })();
+  </script>
+
+  <link rel="stylesheet" href="/static/css/tokens.css?v=2.3" />
+  <link rel="stylesheet" href="/static/css/admin.css?v=1.0" />
+</head>
+<body class="admin-page-body">
+  <div class="admin-page-shell">
+    <!-- Left Sidebar Navigation -->
+    <aside class="admin-sidebar" aria-label="Admin navigation" data-i18n-aria-label="admin_page.nav_aria">
+      <div class="admin-sidebar-brand">
+        <a href="/" class="admin-brand-link" title="Back to Chat" data-i18n-title="admin_page.back_to_chat">
+          <span class="admin-brand-logo" aria-hidden="true">I</span>
+          <div class="admin-brand-copy">
+            <span class="admin-brand-title">Ilkor AI</span>
+            <span class="admin-brand-subtitle" data-i18n="admin_page.brand_subtitle">Admin & Analytics</span>
+          </div>
+        </a>
+      </div>
+
+      <nav class="admin-nav" role="tablist">
+        <button type="button" class="admin-nav-btn active" data-admin-section="overview" role="tab" aria-selected="true">
+          <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="9" rx="1"></rect>
+            <rect x="14" y="3" width="7" height="5" rx="1"></rect>
+            <rect x="14" y="12" width="7" height="9" rx="1"></rect>
+            <rect x="3" y="16" width="7" height="5" rx="1"></rect>
+          </svg>
+          <span data-i18n="admin_page.nav_overview">Overview & Analytics</span>
+        </button>
+
+        <button type="button" class="admin-nav-btn" data-admin-section="users" role="tab" aria-selected="false">
+          <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
+          <span data-i18n="admin_page.nav_users">Users</span>
+        </button>
+
+        <button type="button" class="admin-nav-btn" data-admin-section="promos" role="tab" aria-selected="false">
+          <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+            <line x1="7" y1="7" x2="7.01" y2="7"></line>
+          </svg>
+          <span data-i18n="admin_page.nav_promos">Promos & Limits</span>
+        </button>
+
+        <button type="button" class="admin-nav-btn" data-admin-section="logs" role="tab" aria-selected="false">
+          <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          </svg>
+          <span data-i18n="admin_page.nav_logs">Logs & Security</span>
+        </button>
+      </nav>
+
+      <div class="admin-sidebar-footer">
+        <a href="/" class="admin-back-link">
+          <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="19" y1="12" x2="5" y2="12"></line>
+            <polyline points="12 19 5 12 12 5"></polyline>
+          </svg>
+          <span data-i18n="admin_page.back_to_chat">Back to Chat</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="admin-main-wrap">
+      <!-- Top Bar -->
+      <header class="admin-topbar">
+        <div class="admin-topbar-left">
+          <h1 id="admin-page-heading" class="admin-page-heading" data-i18n="admin_page.nav_overview">Overview & Analytics</h1>
+          <div class="admin-live-pills">
+            <span class="admin-live-pill">
+              <span id="ap-live-gen-dot" class="admin-status-dot"></span>
+              <span data-i18n="admin.live_generations">Active generations</span>:
+              <strong id="ap-live-generations">0</strong>
+            </span>
+            <span class="admin-live-pill">
+              <span id="ap-live-bg-dot" class="admin-status-dot"></span>
+              <span data-i18n="admin.live_bg_tasks">Background tasks</span>:
+              <strong id="ap-live-bg-tasks">0</strong>
+            </span>
+          </div>
+        </div>
+
+        <div class="admin-topbar-right">
+          <button
+            id="ap-export-feedback-btn"
+            class="admin-btn admin-btn-secondary"
+            type="button"
+            title="Download anonymized feedback dataset (feedback.jsonl)"
+            data-i18n-title="admin.export_feedback_title"
+          >
+            <svg class="admin-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span data-i18n="admin.export_feedback_btn">feedback.jsonl</span>
+          </button>
+
+          <select id="ap-theme-select" class="admin-select admin-select-compact" aria-label="Theme" data-i18n-aria-label="admin_page.theme_aria">
+            <option value="cream">Cream</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+            <option value="midnight">Midnight</option>
+            <option value="emerald">Emerald</option>
+            <option value="nordic">Nordic</option>
+            <option value="amethyst">Amethyst</option>
+          </select>
+
+          <select id="ap-lang-select" class="admin-select admin-select-compact" aria-label="Language" data-i18n-aria-label="admin_page.lang_aria">
+            <option value="en">EN</option>
+            <option value="ru">RU</option>
+            <option value="ka">KA</option>
+          </select>
+
+          <span id="ap-admin-badge" class="admin-user-badge">
+            <span class="admin-role-tag" data-i18n="admin_page.role_admin">ADMIN</span>
+            <span id="ap-admin-username">admin</span>
+          </span>
+        </div>
+      </header>
+
+      <main class="admin-content">
+        <!-- SECTION 1: OVERVIEW & ANALYTICS -->
+        <section id="section-overview" class="admin-section" data-section="overview">
+          <!-- KPI Row -->
+          <div class="admin-kpi-grid">
+            <div class="admin-kpi-card">
+              <span class="admin-kpi-label" data-i18n="admin_page.kpi_total_users">Total Users</span>
+              <strong id="ap-kpi-users" class="admin-kpi-value">—</strong>
+            </div>
+            <div class="admin-kpi-card">
+              <span class="admin-kpi-label" data-i18n="admin_page.kpi_active_pro">Active PRO</span>
+              <strong id="ap-kpi-pro" class="admin-kpi-value">—</strong>
+            </div>
+            <div class="admin-kpi-card">
+              <span class="admin-kpi-label" data-i18n="admin_page.kpi_blocked">Blocked</span>
+              <strong id="ap-kpi-blocked" class="admin-kpi-value">—</strong>
+            </div>
+            <div class="admin-kpi-card">
+              <span class="admin-kpi-label" data-i18n="admin_page.kpi_messages_today">Requests Today</span>
+              <strong id="ap-kpi-today" class="admin-kpi-value">—</strong>
+            </div>
+            <div class="admin-kpi-card">
+              <span class="admin-kpi-label" data-i18n="admin_page.kpi_active_promos">Active Promos</span>
+              <strong id="ap-kpi-promos" class="admin-kpi-value">—</strong>
+            </div>
+            <div class="admin-kpi-card">
+              <span class="admin-kpi-label" data-i18n="admin_page.kpi_studio_projects">Studio Projects</span>
+              <strong id="ap-kpi-studios" class="admin-kpi-value">—</strong>
+            </div>
+          </div>
+
+          <!-- Ollama Engine Status Strip -->
+          <div class="admin-card">
+            <div class="admin-card-head">
+              <h2 class="admin-card-title" data-i18n="admin_page.ollama_status_title">Ollama Engine & Models</h2>
+              <div class="admin-period-switcher" role="group" aria-label="Analytics period" data-i18n-aria-label="admin_page.period_aria">
+                <button type="button" class="admin-period-btn" data-days="7" data-i18n="admin_page.period_7d">7d</button>
+                <button type="button" class="admin-period-btn active" data-days="14" data-i18n="admin_page.period_14d">14d</button>
+                <button type="button" class="admin-period-btn" data-days="30" data-i18n="admin_page.period_30d">30d</button>
+              </div>
+            </div>
+            <div id="ap-ollama-models" class="admin-engine-grid"></div>
+          </div>
+
+          <!-- Charts Grid -->
+          <div class="admin-charts-grid">
+            <div class="admin-card admin-card-wide">
+              <div class="admin-card-head">
+                <h2 class="admin-card-title" data-i18n="admin_page.chart_daily_requests">Daily Requests</h2>
+                <span id="ap-total-period-requests" class="admin-muted-badge">0</span>
+              </div>
+              <div id="ap-chart-daily" class="admin-chart-box"></div>
+            </div>
+
+            <div class="admin-card">
+              <div class="admin-card-head">
+                <h2 class="admin-card-title" data-i18n="admin_page.chart_models_share">Model Usage Breakdown</h2>
+              </div>
+              <div id="ap-chart-models" class="admin-chart-box"></div>
+            </div>
+
+            <div class="admin-card">
+              <div class="admin-card-head">
+                <h2 class="admin-card-title" data-i18n="admin_page.chart_feedback">User Feedback Summary</h2>
+                <span id="ap-feedback-rate" class="admin-muted-badge">—</span>
+              </div>
+              <div id="ap-feedback-summary" class="admin-chart-box"></div>
+            </div>
+
+            <div class="admin-card">
+              <div class="admin-card-head">
+                <h2 class="admin-card-title" data-i18n="admin_page.top_users_title">Top Active Users</h2>
+              </div>
+              <div id="ap-top-users" class="admin-list-box"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 2: USERS -->
+        <section id="section-users" class="admin-section hidden" data-section="users">
+          <div class="admin-card">
+            <div class="admin-toolbar">
+              <input
+                id="ap-users-search"
+                type="search"
+                class="admin-input admin-search-input"
+                placeholder="Search by username or email..."
+                data-i18n-placeholder="admin_page.users_search_placeholder"
+              />
+              <select id="ap-users-plan" class="admin-select" aria-label="Plan filter" data-i18n-aria-label="admin_page.filter_plan">
+                <option value="all" data-i18n="admin_page.filter_plan_all">All Plans</option>
+                <option value="free">Free</option>
+                <option value="pro">Pro</option>
+              </select>
+              <select id="ap-users-status" class="admin-select" aria-label="Status filter" data-i18n-aria-label="admin_page.filter_status">
+                <option value="all" data-i18n="admin_page.filter_status_all">All Statuses</option>
+                <option value="active_pro" data-i18n="admin_page.filter_status_pro">Active Pro</option>
+                <option value="active" data-i18n="admin_page.filter_status_active">Active</option>
+                <option value="blocked" data-i18n="admin_page.filter_status_blocked">Blocked</option>
+              </select>
+              <select id="ap-users-role" class="admin-select" aria-label="Role filter" data-i18n-aria-label="admin_page.filter_role">
+                <option value="all" data-i18n="admin_page.filter_role_all">All Roles</option>
+                <option value="admin" data-i18n="admin_page.role_admin">ADMIN</option>
+                <option value="user" data-i18n="admin_page.role_user">USER</option>
+              </select>
+              <select id="ap-users-sort" class="admin-select" aria-label="Sort order" data-i18n-aria-label="admin_page.sort_label">
+                <option value="created_desc" data-i18n="admin_page.sort_newest">Newest first</option>
+                <option value="active_desc" data-i18n="admin_page.sort_active">Last active</option>
+                <option value="usage_desc" data-i18n="admin_page.sort_usage">Usage today</option>
+                <option value="username_asc" data-i18n="admin_page.sort_username">Username A–Z</option>
+              </select>
+            </div>
+
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="admin_page.col_user">User</th>
+                    <th data-i18n="admin_page.col_role">Role</th>
+                    <th data-i18n="admin_page.col_plan">Plan</th>
+                    <th data-i18n="admin_page.col_usage">Today / Total</th>
+                    <th data-i18n="admin_page.col_last_active">Last Active</th>
+                    <th data-i18n="admin_page.col_status">Status</th>
+                    <th data-i18n="admin_page.col_actions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="ap-users-tbody"></tbody>
+              </table>
+            </div>
+
+            <div class="admin-pagination">
+              <span id="ap-users-page-info" class="admin-page-info">0</span>
+              <div class="admin-pagination-btns">
+                <button id="ap-users-prev" type="button" class="admin-btn admin-btn-secondary" data-i18n="admin_page.prev_page">Previous</button>
+                <button id="ap-users-next" type="button" class="admin-btn admin-btn-secondary" data-i18n="admin_page.next_page">Next</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 3: PROMOS & LIMITS -->
+        <section id="section-promos" class="admin-section hidden" data-section="promos">
+          <div class="admin-card">
+            <div class="admin-card-head">
+              <h2 class="admin-card-title" data-i18n="admin.limits_title">Daily model limits by plan (-1 = unlimited):</h2>
+            </div>
+            <form id="ap-limits-form" class="admin-limits-form">
+              <div class="admin-limits-grid">
+                <div class="admin-limits-row">
+                  <span class="admin-tier-badge">Free</span>
+                  <label class="admin-field">
+                    <span>1.5 Flash-Lite</span>
+                    <input id="ap-limit-free-lite" type="number" class="admin-input" min="-1" max="100000" required />
+                  </label>
+                  <label class="admin-field">
+                    <span>1.5 Flash</span>
+                    <input id="ap-limit-free-flash" type="number" class="admin-input" min="-1" max="100000" required />
+                  </label>
+                  <label class="admin-field">
+                    <span>1.0 Pro</span>
+                    <input id="ap-limit-free-pro" type="number" class="admin-input" min="-1" max="100000" required />
+                  </label>
+                </div>
+                <div class="admin-limits-row">
+                  <span class="admin-tier-badge admin-tier-pro">Pro</span>
+                  <label class="admin-field">
+                    <span>1.5 Flash-Lite</span>
+                    <input id="ap-limit-pro-lite" type="number" class="admin-input" min="-1" max="100000" required />
+                  </label>
+                  <label class="admin-field">
+                    <span>1.5 Flash</span>
+                    <input id="ap-limit-pro-flash" type="number" class="admin-input" min="-1" max="100000" required />
+                  </label>
+                  <label class="admin-field">
+                    <span>1.0 Pro</span>
+                    <input id="ap-limit-pro-pro" type="number" class="admin-input" min="-1" max="100000" required />
+                  </label>
+                </div>
+              </div>
+              <div class="admin-form-actions">
+                <button type="submit" class="admin-btn admin-btn-primary" data-i18n="admin.limits_apply">Apply Limits</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="admin-card">
+            <div class="admin-card-head">
+              <h2 class="admin-card-title" data-i18n="admin_page.promos_create_title">Create Promo Code</h2>
+              <select id="ap-promos-filter" class="admin-select admin-select-compact" aria-label="Promo filter" data-i18n-aria-label="admin_page.promos_filter_aria">
+                <option value="all" data-i18n="admin_page.promos_filter_all">All Promos</option>
+                <option value="active" data-i18n="admin_page.promos_filter_active">Active</option>
+                <option value="expired" data-i18n="admin_page.promos_filter_expired">Expired</option>
+                <option value="exhausted" data-i18n="admin_page.promos_filter_exhausted">Exhausted</option>
+              </select>
+            </div>
+            <form id="ap-promo-create-form" class="admin-promo-form">
+              <input id="ap-promo-code" type="text" class="admin-input" placeholder="Code (optional)" data-i18n-placeholder="admin_page.promo_code_placeholder" />
+              <button id="ap-promo-gen-btn" type="button" class="admin-btn admin-btn-secondary" data-i18n="admin_page.promo_gen_btn">Generate</button>
+              <select id="ap-promo-plan" class="admin-select">
+                <option value="pro">PRO</option>
+                <option value="free">FREE</option>
+              </select>
+              <input id="ap-promo-days" type="number" class="admin-input" min="1" max="3650" value="30" placeholder="Days" data-i18n-placeholder="admin_page.promo_days_placeholder" />
+              <input id="ap-promo-uses" type="number" class="admin-input" min="1" max="100000" value="1" placeholder="Max uses" data-i18n-placeholder="admin_page.promo_uses_placeholder" />
+              <button type="submit" class="admin-btn admin-btn-primary" data-i18n="admin_page.promo_create_btn">Create Promo</button>
+            </form>
+
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="admin_page.col_promo_code">Code</th>
+                    <th data-i18n="admin_page.col_plan">Plan</th>
+                    <th data-i18n="admin_page.col_promo_duration">Duration</th>
+                    <th data-i18n="admin_page.col_promo_uses">Used / Max</th>
+                    <th data-i18n="admin_page.col_promo_expires">Expires</th>
+                    <th data-i18n="admin_page.col_actions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="ap-promos-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 4: LOGS & SECURITY EVENTS -->
+        <section id="section-logs" class="admin-section hidden" data-section="logs">
+          <div class="admin-subtabs" role="tablist">
+            <button type="button" class="admin-subtab-btn active" data-logs-tab="audit" data-i18n="admin_page.logs_tab_audit">Admin Audit Logs</button>
+            <button type="button" class="admin-subtab-btn" data-logs-tab="security" data-i18n="admin_page.logs_tab_security">Security Events</button>
+          </div>
+
+          <!-- Audit Logs Panel -->
+          <div id="ap-logs-audit-panel" class="admin-card">
+            <div class="admin-toolbar">
+              <input id="ap-audit-search" type="search" class="admin-input admin-search-input" placeholder="Search admin logs..." data-i18n-placeholder="admin_page.audit_search_placeholder" />
+              <select id="ap-audit-action" class="admin-select">
+                <option value="" data-i18n="admin.logs_action_all">All actions</option>
+                <option value="user_update">user_update</option>
+                <option value="user_role_update">user_role_update</option>
+                <option value="user_quota_update">user_quota_update</option>
+                <option value="user_quota_reset">user_quota_reset</option>
+                <option value="user_ban">user_ban</option>
+                <option value="user_unban">user_unban</option>
+                <option value="limits_update">limits_update</option>
+                <option value="promo_create">promo_create</option>
+                <option value="promo_delete">promo_delete</option>
+              </select>
+            </div>
+
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="admin.logs_col_time">Time</th>
+                    <th data-i18n="admin.logs_col_admin">Admin</th>
+                    <th data-i18n="admin.logs_col_action">Action</th>
+                    <th data-i18n="admin.logs_col_target">Target</th>
+                    <th data-i18n="admin.logs_col_details">Details</th>
+                    <th data-i18n="admin.logs_col_ip">IP</th>
+                  </tr>
+                </thead>
+                <tbody id="ap-audit-tbody"></tbody>
+              </table>
+            </div>
+
+            <div class="admin-pagination">
+              <span id="ap-audit-page-info" class="admin-page-info">0</span>
+              <div class="admin-pagination-btns">
+                <button id="ap-audit-prev" type="button" class="admin-btn admin-btn-secondary" data-i18n="admin_page.prev_page">Previous</button>
+                <button id="ap-audit-next" type="button" class="admin-btn admin-btn-secondary" data-i18n="admin_page.next_page">Next</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Security Events Panel -->
+          <div id="ap-logs-security-panel" class="admin-card hidden">
+            <div class="admin-toolbar">
+              <input id="ap-sec-search" type="search" class="admin-input admin-search-input" placeholder="Search by user, IP, or device..." data-i18n-placeholder="admin_page.sec_search_placeholder" />
+              <select id="ap-sec-type" class="admin-select">
+                <option value="all" data-i18n="admin_page.sec_type_all">All event types</option>
+                <option value="login_success">login_success</option>
+                <option value="login_failed">login_failed</option>
+                <option value="password_changed">password_changed</option>
+                <option value="session_revoked">session_revoked</option>
+                <option value="sessions_revoked_all">sessions_revoked_all</option>
+              </select>
+            </div>
+
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="admin.logs_col_time">Time</th>
+                    <th data-i18n="admin_page.col_user">User</th>
+                    <th data-i18n="admin_page.col_event_type">Event</th>
+                    <th data-i18n="admin_page.col_device">Device</th>
+                    <th data-i18n="admin.logs_col_ip">IP</th>
+                  </tr>
+                </thead>
+                <tbody id="ap-sec-tbody"></tbody>
+              </table>
+            </div>
+
+            <div class="admin-pagination">
+              <span id="ap-sec-page-info" class="admin-page-info">0</span>
+              <div class="admin-pagination-btns">
+                <button id="ap-sec-prev" type="button" class="admin-btn admin-btn-secondary" data-i18n="admin_page.prev_page">Previous</button>
+                <button id="ap-sec-next" type="button" class="admin-btn admin-btn-secondary" data-i18n="admin_page.next_page">Next</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- User Edit Modal -->
+  <div id="ap-user-modal" class="admin-modal hidden" role="dialog" aria-modal="true" aria-labelledby="ap-user-modal-title">
+    <div class="admin-modal-card">
+      <div class="admin-modal-head">
+        <h2 id="ap-user-modal-title" class="admin-modal-title" data-i18n="admin_page.edit_user_title">Edit User</h2>
+        <button id="ap-user-modal-close" type="button" class="admin-icon-btn" aria-label="Close" data-i18n-aria-label="admin_page.close">&times;</button>
+      </div>
+      <form id="ap-user-modal-form" class="admin-modal-body">
+        <input id="ap-edit-user-id" type="hidden" />
+        <div class="admin-form-grid">
+          <label class="admin-field">
+            <span data-i18n="admin_page.col_role">Role</span>
+            <select id="ap-edit-role" class="admin-select">
+              <option value="user">user</option>
+              <option value="admin">admin</option>
+            </select>
+          </label>
+          <label class="admin-field">
+            <span data-i18n="admin_page.col_plan">Plan</span>
+            <select id="ap-edit-plan" class="admin-select">
+              <option value="free">free</option>
+              <option value="pro">pro</option>
+            </select>
+          </label>
+          <label class="admin-field">
+            <span data-i18n="admin_page.edit_extend_days">Extend Pro (days)</span>
+            <input id="ap-edit-extend-days" type="number" class="admin-input" min="1" max="3650" placeholder="e.g. 30" />
+          </label>
+          <label class="admin-field">
+            <span data-i18n="admin_page.edit_custom_limit">Custom daily limit</span>
+            <input id="ap-edit-custom-limit" type="number" class="admin-input" min="-1" max="100000" placeholder="Default" />
+          </label>
+        </div>
+
+        <div class="admin-checkbox-row">
+          <label class="admin-checkbox">
+            <input id="ap-edit-allow-pro" type="checkbox" />
+            <span data-i18n="admin_page.edit_allow_pro">Allow Pro models</span>
+          </label>
+          <label class="admin-checkbox">
+            <input id="ap-edit-allow-search" type="checkbox" />
+            <span data-i18n="admin_page.edit_allow_search">Allow Web Search</span>
+          </label>
+          <label class="admin-checkbox">
+            <input id="ap-edit-allow-files" type="checkbox" />
+            <span data-i18n="admin_page.edit_allow_files">Allow File Upload</span>
+          </label>
+          <label class="admin-checkbox">
+            <input id="ap-edit-blocked" type="checkbox" />
+            <span data-i18n="admin_page.edit_blocked">Blocked</span>
+          </label>
+        </div>
+
+        <div class="admin-modal-footer">
+          <button id="ap-edit-reset-quota" type="button" class="admin-btn admin-btn-secondary" data-i18n="admin_page.edit_reset_quota">Reset Today Quota</button>
+          <div class="admin-modal-footer-right">
+            <button id="ap-user-modal-cancel" type="button" class="admin-btn admin-btn-secondary" data-i18n="admin_page.cancel">Cancel</button>
+            <button type="submit" class="admin-btn admin-btn-primary" data-i18n="admin_page.save">Save</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="ap-toast-container" class="admin-toast-container" aria-live="status"></div>
+
+  <script src="/static/js/i18n.js?v=1.0"></script>
+  <script src="/static/js/admin_page.js?v=1.0"></script>
+</body>
+</html>

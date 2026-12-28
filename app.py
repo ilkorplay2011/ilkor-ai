@@ -14,7 +14,7 @@ from urllib.parse import quote, urlparse
 import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -60,7 +60,9 @@ _BASE_CSS_LINK_RES: dict[str, re.Pattern[str]] = {
 }
 _CHARTS_CSS_LINK_RE = re.compile(r"/static/css/charts\.css(?:\?v=[^\"']*)?")
 _SLIDES_CSS_LINK_RE = re.compile(r"/static/css/slides\.css(?:\?v=[^\"']*)?")
+_ADMIN_CSS_LINK_RE = re.compile(r"/static/css/admin\.css(?:\?v=[^\"']*)?")
 _I18N_JS_LINK_RE = re.compile(r"/static/js/i18n\.js(?:\?v=[^\"']*)?")
+_ADMIN_PAGE_JS_LINK_RE = re.compile(r"/static/js/admin_page\.js(?:\?v=[^\"']*)?")
 _APP_MODULE_SCRIPTS: tuple[str, ...] = (
     "state.js",
     "auth.js",
@@ -130,6 +132,11 @@ _INDEX_SECURITY_HEADERS = {
         "object-src 'none'; "
         "base-uri 'self'"
     ),
+}
+_ADMIN_SECURITY_HEADERS = {
+    **_INDEX_SECURITY_HEADERS,
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
 }
 
 
@@ -638,6 +645,36 @@ async def serve_index() -> HTMLResponse:
         script_ver = (STATIC_DIR / "js" / script_name).stat().st_mtime_ns
         html = pattern.sub(f"/static/js/{script_name}?v={script_ver}", html)
     return HTMLResponse(content=html, headers=_INDEX_SECURITY_HEADERS)
+
+
+@app.get("/admin", include_in_schema=False)
+async def serve_admin(request: Request) -> Response:
+    """Защищённая отдельная страница админ-панели и аналитики (/admin)."""
+    user = await get_session_user_raw(request)
+    if user is None:
+        return RedirectResponse(url="/", status_code=302, headers=_NO_CACHE_HEADERS)
+    if user.get("is_blocked") or user.get("role") != "admin":
+        return HTMLResponse(
+            content=(
+                "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\" />"
+                "<title>403 Forbidden</title></head>"
+                "<body><h1>403 Forbidden</h1><p>Administrator access required.</p></body></html>"
+            ),
+            status_code=403,
+            headers=_ADMIN_SECURITY_HEADERS,
+        )
+
+    html = (STATIC_DIR / "admin.html").read_text(encoding="utf-8")
+    admin_css_ver = (STATIC_DIR / "css" / "admin.css").stat().st_mtime_ns
+    i18n_ver = (STATIC_DIR / "js" / "i18n.js").stat().st_mtime_ns
+    admin_js_path = STATIC_DIR / "js" / "admin_page.js"
+    admin_js_ver = admin_js_path.stat().st_mtime_ns if admin_js_path.is_file() else i18n_ver
+
+    html = _apply_base_css_versions(html)
+    html = _ADMIN_CSS_LINK_RE.sub(f"/static/css/admin.css?v={admin_css_ver}", html)
+    html = _I18N_JS_LINK_RE.sub(f"/static/js/i18n.js?v={i18n_ver}", html)
+    html = _ADMIN_PAGE_JS_LINK_RE.sub(f"/static/js/admin_page.js?v={admin_js_ver}", html)
+    return HTMLResponse(content=html, headers=_ADMIN_SECURITY_HEADERS)
 
 
 @app.get("/charts", include_in_schema=False)

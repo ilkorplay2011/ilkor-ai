@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from backend.db.analytics import (
+    get_admin_analytics,
+    get_all_security_events,
+    summarize_feedback_dataset,
+)
 from backend.db.audit import (
     get_admin_logs,
     log_admin_action,
@@ -108,9 +113,12 @@ __all__ = [
     "hash_session_token",
     "init_db",
     "init_pg_pool",
-    # audit
+    # analytics & audit
+    "get_admin_analytics",
     "get_admin_logs",
+    "get_all_security_events",
     "log_admin_action",
+    "summarize_feedback_dataset",
     # users & sessions & admin
     "admin_update_user",
     "create_session",

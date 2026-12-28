@@ -534,6 +534,12 @@ def _init_pg_db(conn: _PgConnectionWrapper) -> None:
         )
         conn.execute(
             """
+            CREATE INDEX IF NOT EXISTS idx_security_events_created
+            ON security_events(created_at DESC, id DESC);
+            """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS user_model_daily_usage (
                 user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 model_id TEXT NOT NULL,
@@ -915,6 +921,12 @@ def init_db(db_path: Path | str | None = None) -> Path | str:
                 """
                 CREATE INDEX IF NOT EXISTS idx_security_events_user_created
                 ON security_events(user_id, created_at DESC, id DESC);
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_security_events_created
+                ON security_events(created_at DESC, id DESC);
                 """
             )
             conn.execute(

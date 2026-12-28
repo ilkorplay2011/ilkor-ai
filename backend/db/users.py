@@ -802,14 +802,21 @@ def list_users_with_stats(
     search: str | None = None,
     plan_filter: str = "all",
     status_filter: str = "all",
+    role_filter: str = "all",
+    sort: str = "id_asc",
+    limit: int | None = None,
+    offset: int = 0,
+    return_total: bool = False,
     db_path: Path | None = None,
     now_utc: datetime | None = None,
-) -> list[dict]:
-    """Возвращает пользователей с агрегированной статистикой, поиском и фильтрами."""
+) -> list[dict] | tuple[list[dict], int]:
+    """Возвращает пользователей с агрегированной статистикой, поиском, фильтрами, сортировкой и пагинацией."""
     now = now_utc or _utc_now()
     search_q = (search or "").strip().lower()
     p_filter = (plan_filter or "all").strip().lower()
     s_filter = (status_filter or "all").strip().lower()
+    r_filter = (role_filter or "all").strip().lower()
+    sort_key = (sort or "id_asc").strip().lower()
 
     conn = _connect(db_path)
     try:
@@ -833,6 +840,8 @@ def list_users_with_stats(
                 continue
         if p_filter in ("free", "pro") and user.get("plan") != p_filter:
             continue
+        if r_filter in ("admin", "user") and user.get("role") != r_filter:
+            continue
         if s_filter == "active_pro":
             if user.get("plan") != "pro" or user.get("is_blocked"):
                 continue
@@ -843,7 +852,42 @@ def list_users_with_stats(
             if user.get("is_blocked"):
                 continue
         results.append(user)
-    return results
+
+    if sort_key == "created_desc":
+        results.sort(key=lambda u: (str(u.get("created_at") or ""), int(u.get("id") or 0)), reverse=True)
+    elif sort_key == "active_desc":
+        results.sort(
+            key=lambda u: (
+                str((u.get("stats") or {}).get("last_active_at") or u.get("created_at") or ""),
+                int(u.get("id") or 0),
+            ),
+            reverse=True,
+        )
+    elif sort_key == "usage_desc":
+        results.sort(
+            key=lambda u: (
+                int((u.get("stats") or {}).get("messages_today") or 0),
+                int((u.get("stats") or {}).get("total_messages") or 0),
+                -int(u.get("id") or 0),
+            ),
+            reverse=True,
+        )
+    elif sort_key == "username_asc":
+        results.sort(key=lambda u: (str(u.get("username") or "").lower(), int(u.get("id") or 0)))
+
+    total = len(results)
+    safe_offset = max(0, int(offset or 0))
+    if limit is not None:
+        safe_limit = max(1, min(200, int(limit)))
+        page = results[safe_offset : safe_offset + safe_limit]
+    elif safe_offset > 0:
+        page = results[safe_offset:]
+    else:
+        page = results
+
+    if return_total:
+        return page, total
+    return page
 
 
 def get_user_with_stats(

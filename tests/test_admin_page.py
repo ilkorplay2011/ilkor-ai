@@ -1,0 +1,330 @@
+"""Тесты бэкенда расширенной админ-панели и аналитики (/api/admin/analytics, /api/admin/security-events, /api/admin/users)."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+import app as app_module
+import config as app_config
+from backend.auth import hash_password
+from backend.database import (
+    check_and_consume_quota,
+    create_user,
+    get_admin_analytics,
+    init_db,
+    record_security_event,
+    summarize_feedback_dataset,
+    upsert_studio_project,
+)
+from config import FLASH_MODEL_ID, PRO_MODEL_ID
+
+
+class AdminAnalyticsBackendTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_dir = Path(self._tmp.name)
+        self.db_path = self.tmp_dir / "test_admin_analytics.db"
+        self.feedback_path = self.tmp_dir / "feedback.jsonl"
+        init_db(self.db_path)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _login(self, client: TestClient, username: str, password: str) -> None:
+        res = client.post(
+            "/api/auth/login",
+            json={"username": username, "password": password},
+            headers={"Origin": "http://testserver"},
+        )
+        self.assertEqual(res.status_code, 200, res.text)
+
+    def test_analytics_and_security_events_require_admin_and_set_no_store(self) -> None:
+        create_user("boss_admin", hash_password("AdminPass123"), self.db_path)
+        create_user("regular_u", hash_password("UserPass123"), self.db_path)
+
+        with TestClient(app_module.app) as client:
+            app_module.app.state.db_path = self.db_path
+            app_module.app.state.rate_limit_buckets = {}
+
+            # Гость -> 401
+            self.assertEqual(client.get("/api/admin/analytics").status_code, 401)
+            self.assertEqual(client.get("/api/admin/security-events").status_code, 401)
+
+            # Обычный пользователь -> 403
+            self._login(client, "regular_u", "UserPass123")
+            self.assertEqual(client.get("/api/admin/analytics").status_code, 403)
+            self.assertEqual(client.get("/api/admin/security-events").status_code, 403)
+
+            # Админ -> 200 + Cache-Control: no-store
+            self._login(client, "boss_admin", "AdminPass123")
+            with patch.object(app_config, "get_feedback_path", return_value=self.feedback_path):
+                r_an = client.get("/api/admin/analytics?days=7")
+                self.assertEqual(r_an.status_code, 200)
+                self.assertEqual(r_an.headers.get("cache-control"), "no-store")
+                body = r_an.json()
+                self.assertEqual(body["days"], 7)
+                self.assertEqual(len(body["daily_requests"]), 7)
+                self.assertEqual(len(body["registrations_by_day"]), 7)
+                self.assertIn("studios_summary", body)
+                self.assertIn("feedback_summary", body)
+
+                r_sec = client.get("/api/admin/security-events?limit=10&offset=0")
+                self.assertEqual(r_sec.status_code, 200)
+                self.assertEqual(r_sec.headers.get("cache-control"), "no-store")
+                sec_body = r_sec.json()
+                self.assertIn("events", sec_body)
+                self.assertIn("total", sec_body)
+                self.assertGreaterEqual(sec_body["total"], 2)
+
+    def test_admin_users_filters_sorting_and_pagination(self) -> None:
+        u_admin = create_user("alpha_admin", hash_password("Pass12345"), self.db_path)
+        u_charlie = create_user("charlie_u", hash_password("Pass12345"), self.db_path)
+        u_bravo = create_user("bravo_u", hash_password("Pass12345"), self.db_path)
+        u_delta = create_user("delta_u", hash_password("Pass12345"), self.db_path)
+
+        # Накрутим использование у bravo_u для проверки сортировки usage_desc
+        check_and_consume_quota(u_bravo["id"], db_path=self.db_path, model_id=FLASH_MODEL_ID)
+        check_and_consume_quota(u_bravo["id"], db_path=self.db_path, model_id=FLASH_MODEL_ID)
+        check_and_consume_quota(u_charlie["id"], db_path=self.db_path, model_id=FLASH_MODEL_ID)
+
+        with TestClient(app_module.app) as client:
+            app_module.app.state.db_path = self.db_path
+            app_module.app.state.rate_limit_buckets = {}
+            self._login(client, u_admin["username"], "Pass12345")
+
+            # Обратная совместимость: без limit возвращаются все 4 + total == 4
+            r_all = client.get("/api/admin/users")
+            self.assertEqual(r_all.status_code, 200)
+            self.assertEqual(r_all.headers.get("cache-control"), "no-store")
+            d_all = r_all.json()
+            self.assertEqual(d_all["total"], 4)
+            self.assertEqual(len(d_all["users"]), 4)
+
+            # Фильтр по роли
+            r_admins = client.get("/api/admin/users?role=admin")
+            self.assertEqual(r_admins.status_code, 200)
+            self.assertEqual(r_admins.json()["total"], 1)
+            self.assertEqual(r_admins.json()["users"][0]["username"], "alpha_admin")
+
+            # Сортировка по имени + пагинация
+            r_page = client.get("/api/admin/users?role=user&sort=username_asc&limit=2&offset=1")
+            self.assertEqual(r_page.status_code, 200)
+            d_page = r_page.json()
+            self.assertEqual(d_page["total"], 3)
+            self.assertEqual([u["username"] for u in d_page["users"]], ["charlie_u", "delta_u"])
+
+            # Сортировка по usage_desc -> bravo_u первый (2 запроса)
+            r_usage = client.get("/api/admin/users?role=user&sort=usage_desc&limit=2&offset=0")
+            self.assertEqual(r_usage.status_code, 200)
+            self.assertEqual(
+                [u["username"] for u in r_usage.json()["users"]],
+                ["bravo_u", "charlie_u"],
+            )
+
+    def test_analytics_aggregation_models_studios_top_users_and_feedback(self) -> None:
+        u_admin = create_user("an_admin", hash_password("Pass12345"), self.db_path)
+        u_member = create_user("an_member", hash_password("Pass12345"), self.db_path)
+
+        check_and_consume_quota(u_member["id"], db_path=self.db_path, model_id=FLASH_MODEL_ID)
+        check_and_consume_quota(u_member["id"], db_path=self.db_path, model_id=FLASH_MODEL_ID)
+        check_and_consume_quota(u_admin["id"], db_path=self.db_path, model_id=PRO_MODEL_ID)
+
+        upsert_studio_project(
+            u_member["id"], "slides", "deck-1", "Demo Deck", '{"slides":[]}', db_path=self.db_path
+        )
+        upsert_studio_project(
+            u_admin["id"], "charts", "chart-1", "Sales", '{"rows":[]}', db_path=self.db_path
+        )
+
+        # Пишем валидные + битую + пустую строки в feedback.jsonl
+        lines = [
+            json.dumps({"rating": "up", "model": FLASH_MODEL_ID, "prompt": "SECRET_PROMPT", "response": "ok"}),
+            "NOT VALID JSON {{{",
+            "",
+            json.dumps({"rating": "down", "model": FLASH_MODEL_ID, "prompt": "p2", "response": "r2"}),
+            json.dumps({"rating": "up", "model": PRO_MODEL_ID, "prompt": "p3", "response": "r3"}),
+            json.dumps({"rating": "weird_value", "model": PRO_MODEL_ID}),
+        ]
+        self.feedback_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+        data = get_admin_analytics(days=7, db_path=self.db_path, feedback_path=self.feedback_path)
+        self.assertEqual(data["total_requests"], 3)
+        self.assertEqual(data["daily_requests"][-1]["total"], 3)
+        self.assertEqual(data["models_breakdown"][0]["model_id"], FLASH_MODEL_ID)
+        self.assertEqual(data["models_breakdown"][0]["requests"], 2)
+        self.assertEqual(data["top_users"][0]["username"], "an_member")
+        self.assertEqual(data["top_users"][0]["requests"], 2)
+        self.assertEqual(data["studios_summary"]["slides_projects"], 1)
+        self.assertEqual(data["studios_summary"]["charts_projects"], 1)
+        self.assertEqual(data["studios_summary"]["total_projects"], 2)
+        self.assertGreater(data["studios_summary"]["total_bytes"], 0)
+
+        fb = data["feedback_summary"]
+        self.assertTrue(fb["exists"])
+        self.assertFalse(fb["truncated"])
+        self.assertEqual(fb["total"], 3)
+        self.assertEqual(fb["up"], 2)
+        self.assertEqual(fb["down"], 1)
+        self.assertEqual(fb["up_rate"], 66.7)
+        self.assertEqual(fb["by_model"][FLASH_MODEL_ID], {"up": 1, "down": 1, "total": 2})
+        self.assertEqual(fb["by_model"][PRO_MODEL_ID], {"up": 1, "down": 0, "total": 1})
+        self.assertNotIn("SECRET_PROMPT", json.dumps(fb))
+
+    def test_feedback_summary_handles_missing_empty_and_truncation(self) -> None:
+        # 1. Отсутствующий файл
+        missing = summarize_feedback_dataset(self.tmp_dir / "does_not_exist.jsonl")
+        self.assertFalse(missing["exists"])
+        self.assertEqual(missing["total"], 0)
+
+        # 2. Пустой файл
+        empty_path = self.tmp_dir / "empty.jsonl"
+        empty_path.write_text("", encoding="utf-8")
+        empty = summarize_feedback_dataset(empty_path)
+        self.assertTrue(empty["exists"])
+        self.assertEqual(empty["total"], 0)
+
+        # 3. Лимит строк (max_lines=2) выставляет truncated=True
+        many_path = self.tmp_dir / "many.jsonl"
+        many_path.write_text(
+            "\n".join(json.dumps({"rating": "up", "model": FLASH_MODEL_ID}) for _ in range(5)) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        trunc = summarize_feedback_dataset(many_path, max_lines=2)
+        self.assertTrue(trunc["truncated"])
+        self.assertEqual(trunc["total"], 2)
+
+    def test_admin_security_events_filtering_and_pagination(self) -> None:
+        u_admin = create_user("sec_admin", hash_password("Pass12345"), self.db_path)
+        u_bob = create_user("sec_bob", hash_password("Pass12345"), self.db_path)
+
+        record_security_event(
+            u_bob["id"],
+            "login_failed",
+            device_label="Firefox · Linux",
+            ip_address="203.0.113.55",
+            db_path=self.db_path,
+        )
+        record_security_event(
+            u_bob["id"],
+            "password_changed",
+            device_label="Chrome · Windows",
+            ip_address="198.51.100.10",
+            db_path=self.db_path,
+        )
+
+        with TestClient(app_module.app) as client:
+            app_module.app.state.db_path = self.db_path
+            app_module.app.state.rate_limit_buckets = {}
+            self._login(client, u_admin["username"], "Pass12345")
+
+            # Фильтр по event_type=login_failed
+            r_fail = client.get("/api/admin/security-events?event_type=login_failed")
+            self.assertEqual(r_fail.status_code, 200)
+            d_fail = r_fail.json()
+            self.assertEqual(d_fail["total"], 1)
+            self.assertEqual(d_fail["events"][0]["username"], "sec_bob")
+            self.assertEqual(d_fail["events"][0]["ip_address"], "203.0.113.55")
+
+            # Поиск по IP / username
+            r_q = client.get("/api/admin/security-events?q=198.51.100.10")
+            self.assertEqual(r_q.status_code, 200)
+            self.assertEqual(r_q.json()["total"], 1)
+            self.assertEqual(r_q.json()["events"][0]["event_type"], "password_changed")
+
+            # Пагинация
+            r_p = client.get("/api/admin/security-events?limit=1&offset=1")
+            self.assertEqual(r_p.status_code, 200)
+            self.assertEqual(len(r_p.json()["events"]), 1)
+            self.assertGreaterEqual(r_p.json()["total"], 3)
+
+    def test_admin_html_route_access_and_security_headers(self) -> None:
+        create_user("page_admin", hash_password("AdminPass123"), self.db_path)
+        create_user("page_user", hash_password("UserPass123"), self.db_path)
+
+        with TestClient(app_module.app) as client:
+            app_module.app.state.db_path = self.db_path
+            app_module.app.state.rate_limit_buckets = {}
+
+            # Гость -> 302 редирект на /
+            r_guest = client.get("/admin", follow_redirects=False)
+            self.assertEqual(r_guest.status_code, 302)
+            self.assertEqual(r_guest.headers.get("location"), "/")
+
+            # Обычный пользователь -> 403 без утечки админской разметки
+            self._login(client, "page_user", "UserPass123")
+            r_user = client.get("/admin", follow_redirects=False)
+            self.assertEqual(r_user.status_code, 403)
+            self.assertNotIn("admin-page-shell", r_user.text)
+            self.assertNotIn("ap-users-tbody", r_user.text)
+            self.assertEqual(r_user.headers.get("x-frame-options"), "DENY")
+
+            # Админ -> 200 + заголовки безопасности и кеш-бастинг
+            self._login(client, "page_admin", "AdminPass123")
+            r_admin = client.get("/admin", follow_redirects=False)
+            self.assertEqual(r_admin.status_code, 200)
+            self.assertIn("no-store", r_admin.headers.get("cache-control", ""))
+            self.assertEqual(r_admin.headers.get("x-frame-options"), "DENY")
+            self.assertEqual(r_admin.headers.get("referrer-policy"), "no-referrer")
+            self.assertEqual(r_admin.headers.get("x-content-type-options"), "nosniff")
+            self.assertIn("admin-page-shell", r_admin.text)
+            self.assertIn("/static/css/admin.css?v=", r_admin.text)
+            self.assertNotIn("cdn.jsdelivr.net", r_admin.text)
+
+    def test_admin_css_no_hardcoded_colors_and_html_i18n_keys(self) -> None:
+        import re
+
+        root = Path(__file__).resolve().parent.parent
+        admin_css = (root / "static" / "css" / "admin.css").read_text(encoding="utf-8")
+        # В admin.css не должно быть жёстко заданных цветов (HEX, rgb/rgba, hsl/hsla)
+        css_no_comments = re.sub(r"/\*.*?\*/", "", admin_css, flags=re.S)
+        self.assertIsNone(re.search(r"#[0-9a-fA-F]{3,8}\b", css_no_comments))
+        self.assertIsNone(re.search(r"\b(?:rgba?|hsla?)\s*\(", css_no_comments))
+
+        # Все data-i18n* ключи в static/admin.html должны присутствовать в i18n.js во всех 3 языках
+        admin_html = (root / "static" / "admin.html").read_text(encoding="utf-8")
+        i18n_src = (root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
+        keys = set(re.findall(r'data-i18n(?:-[a-z-]+)?="([^"]+)"', admin_html))
+        self.assertGreater(len(keys), 20)
+        for key in sorted(keys):
+            self.assertEqual(
+                i18n_src.count(f'"{key}":'),
+                3,
+                f"i18n key {key!r} must exist in en, ru, and ka",
+            )
+
+        # В компактной мини-админке index.html есть ссылка на /admin
+        index_html = (root / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('href="/admin"', index_html)
+
+    def test_admin_page_js_safety_and_lifecycle_contracts(self) -> None:
+        root = Path(__file__).resolve().parent.parent
+        admin_html = (root / "static" / "admin.html").read_text(encoding="utf-8")
+        js_path = root / "static" / "js" / "admin_page.js"
+        self.assertTrue(js_path.is_file())
+        self.assertIn("/static/js/admin_page.js", admin_html)
+
+        js_src = js_path.read_text(encoding="utf-8")
+        # Безопасный DOM-рендер: без innerHTML/outerHTML/document.write и без внешних CDN
+        self.assertNotIn("innerHTML", js_src)
+        self.assertNotIn("outerHTML", js_src)
+        self.assertNotIn("document.write", js_src)
+        self.assertNotIn("cdn.jsdelivr.net", js_src)
+
+        # Обязательные контракты сессии, видимости вкладки и API
+        self.assertIn('credentials: "same-origin"', js_src)
+        self.assertIn("visibilitychange", js_src)
+        self.assertIn("beforeunload", js_src)
+        self.assertIn("/api/admin/analytics", js_src)
+        self.assertIn("/api/admin/security-events", js_src)
+        self.assertIn("/api/admin/feedback/export", js_src)
+
+
+if __name__ == "__main__":
+    unittest.main()

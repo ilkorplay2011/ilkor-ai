@@ -16,8 +16,10 @@ from backend.database import (
     admin_update_user,
     create_promo_code,
     delete_promo_code,
+    get_admin_analytics,
     get_admin_logs,
     get_admin_summary,
+    get_all_security_events,
     get_global_limits,
     get_user_by_id,
     get_user_with_stats,
@@ -29,7 +31,7 @@ from backend.database import (
     update_user_role,
 )
 from backend.ollama_client import check_ollama_status
-from backend.rate_limit import get_client_ip
+from backend.rate_limit import enforce_rate_limit, get_client_ip
 from backend.routes.auth import _ADMIN_ERROR_MESSAGES
 from config import (
     FLASH_LITE_15_MODEL_ID,
@@ -250,24 +252,84 @@ async def admin_export_feedback(
     )
 
 
+@router.get("/admin/analytics")
+async def admin_analytics(
+    request: Request,
+    response: Response,
+    days: int = Query(default=14, ge=1, le=90),
+    admin: dict = Depends(require_admin),
+) -> dict:
+    """Агрегированная аналитика портала за последние N дней (запросы, модели, регистрации, студии, фидбек)."""
+    enforce_rate_limit(
+        request,
+        "admin_analytics",
+        f"admin:{admin['id']}",
+        max_requests=30,
+        window_seconds=60.0,
+        message="Слишком много запросов аналитики. Попробуйте через минуту.",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return await asyncio.to_thread(
+        get_admin_analytics,
+        days=days,
+        db_path=request.app.state.db_path,
+    )
+
+
+@router.get("/admin/security-events")
+async def admin_list_security_events(
+    request: Request,
+    response: Response,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    event_type: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    _admin: dict = Depends(require_admin),
+) -> dict:
+    """Возвращает глобальный журнал событий безопасности (security_events) с фильтрацией и пагинацией."""
+    response.headers["Cache-Control"] = "no-store"
+    events, total = await asyncio.to_thread(
+        get_all_security_events,
+        limit=limit,
+        offset=offset,
+        event_type=event_type,
+        search=q,
+        db_path=request.app.state.db_path,
+    )
+    return {"events": events, "total": total}
+
+
 @router.get("/admin/users")
 async def admin_list_users(
     request: Request,
+    response: Response,
     search: str | None = Query(default=None),
     plan: Literal["all", "free", "pro"] = Query(default="all"),
     status_filter: Literal["all", "active_pro", "blocked", "active"] = Query(
         default="all", alias="status"
     ),
+    role: Literal["all", "admin", "user"] = Query(default="all"),
+    sort: Literal["id_asc", "created_desc", "active_desc", "usage_desc", "username_asc"] = Query(
+        default="id_asc"
+    ),
+    limit: int | None = Query(default=None, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     _admin: dict = Depends(require_admin),
 ) -> dict:
-    """Возвращает список пользователей со статистикой, поиском и фильтрацией."""
+    """Возвращает список пользователей со статистикой, поиском, фильтрацией, сортировкой и пагинацией."""
+    response.headers["Cache-Control"] = "no-store"
     db_path = request.app.state.db_path
-    users, summary, global_limits = await asyncio.gather(
+    (users, total), summary, global_limits = await asyncio.gather(
         asyncio.to_thread(
             list_users_with_stats,
             search=search,
             plan_filter=plan,
             status_filter=status_filter,
+            role_filter=role,
+            sort=sort,
+            limit=limit,
+            offset=offset,
+            return_total=True,
             db_path=db_path,
         ),
         asyncio.to_thread(get_admin_summary, db_path),
@@ -275,6 +337,7 @@ async def admin_list_users(
     )
     return {
         "users": [serialize_user(u, global_limits=global_limits, include_stats=True) for u in users],
+        "total": total,
         "summary": summary,
         "global_limits": global_limits,
     }

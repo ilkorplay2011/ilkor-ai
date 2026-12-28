@@ -11,6 +11,11 @@
 from __future__ import annotations
 
 from backend.db import __all__ as _DB_PUBLIC_ALL
+from backend.db.analytics import (
+    get_admin_analytics,
+    get_all_security_events,
+    summarize_feedback_dataset,
+)
 from backend.db.audit import (
     get_admin_logs,
     log_admin_action,
