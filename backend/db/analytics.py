@@ -236,13 +236,21 @@ def get_admin_analytics(
         for d_str in date_list
     ]
 
+    catalog_order = {mid: idx for idx, mid in enumerate(config.ACTIVE_MODEL_IDS)}
+    for mid in config.ACTIVE_MODEL_IDS:
+        model_totals.setdefault(mid, 0)
+
     models_breakdown = [
         {
             "model_id": m_id,
+            "name": str((config.MODELS.get(m_id) or {}).get("name") or m_id),
             "requests": cnt,
             "share_pct": round((cnt / total_requests) * 100.0, 1) if total_requests > 0 else 0.0,
         }
-        for m_id, cnt in sorted(model_totals.items(), key=lambda kv: (-kv[1], kv[0]))
+        for m_id, cnt in sorted(
+            model_totals.items(),
+            key=lambda kv: (-kv[1], catalog_order.get(kv[0], 999), kv[0]),
+        )
     ]
 
     reg_counts: dict[str, int] = {d: 0 for d in date_list}

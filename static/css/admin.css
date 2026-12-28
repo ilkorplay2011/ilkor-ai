@@ -52,16 +52,17 @@ body {
 }
 
 .admin-brand-logo {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: var(--accent-gradient);
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-primary);
   color: var(--text-on-accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  font-size: 16px;
+  font-size: var(--text-lg);
+  box-shadow: var(--shadow-sm);
   flex-shrink: 0;
 }
 
@@ -415,6 +416,73 @@ body {
 
 .admin-bar-fill.is-down {
   background: var(--thumb-down-active);
+}
+
+.admin-thumb-icon {
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
+  flex-shrink: 0;
+}
+
+.admin-thumb-icon.is-up {
+  color: var(--thumb-up-active);
+}
+
+.admin-thumb-icon.is-down {
+  color: var(--thumb-down-active);
+}
+
+.admin-inline-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+/* --- System & Ollama Monitoring --- */
+.admin-mon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.admin-mon-card {
+  gap: 10px;
+}
+
+.admin-mon-progress {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  overflow: hidden;
+}
+
+.admin-mon-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--accent-primary);
+  transition: width 0.25s ease;
+}
+
+.admin-mon-progress-fill.is-warn {
+  background: var(--status-checking);
+}
+
+.admin-mon-progress-fill.is-high {
+  background: var(--danger);
+}
+
+.admin-mon-meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.admin-mon-gpu-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 /* --- Controls, Forms & Buttons --- */

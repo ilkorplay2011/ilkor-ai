@@ -7,9 +7,10 @@
   "use strict";
 
   const VALID_THEMES = new Set(["cream", "light", "dark", "midnight", "emerald", "nordic", "amethyst"]);
-  const VALID_SECTIONS = new Set(["overview", "users", "promos", "logs"]);
+  const VALID_SECTIONS = new Set(["overview", "monitoring", "users", "promos", "logs"]);
   const PAGE_SIZE = 25;
   const LIVE_POLL_MS = 5000;
+  const MONITORING_POLL_MS = 4000;
   const SVG_NS = "http://www.w3.org/2000/svg";
 
   const MODEL_USAGE_ORDER = [
@@ -35,6 +36,7 @@
     analyticsData: null,
     promosData: [],
     liveTimer: null,
+    monitoringTimer: null,
     editingUser: null,
   };
 
@@ -123,6 +125,59 @@
     }
   }
 
+  function createThumbSvg(direction) {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("class", `admin-thumb-icon ${direction === "up" ? "is-up" : "is-down"}`);
+
+    const path = document.createElementNS(SVG_NS, "path");
+    if (direction === "up") {
+      path.setAttribute(
+        "d",
+        "M7 10v12M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"
+      );
+    } else {
+      path.setAttribute(
+        "d",
+        "M17 14V2M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"
+      );
+    }
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function formatBytes(bytes) {
+    const num = Number(bytes || 0);
+    if (!Number.isFinite(num) || num <= 0) return "0 B";
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let val = num;
+    let idx = 0;
+    while (val >= 1024 && idx < units.length - 1) {
+      val /= 1024;
+      idx += 1;
+    }
+    return `${val >= 100 || idx === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`;
+  }
+
+  function formatDurationSeconds(sec) {
+    if (sec === null || sec === undefined) return "—";
+    const total = Math.max(0, Math.floor(Number(sec) || 0));
+    const days = Math.floor(total / 86400);
+    const hours = Math.floor((total % 86400) / 3600);
+    const mins = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    if (days > 0) return `${days}d ${hours}h ${mins}m`;
+    if (hours > 0) return `${hours}h ${mins}m`;
+    if (mins > 0) return `${mins}m ${secs}s`;
+    return `${secs}s`;
+  }
+
   function debounce(fn, delayMs) {
     let timer = null;
     return function debounced(...args) {
@@ -176,6 +231,7 @@
     if (!heading) return;
     const keyMap = {
       overview: "admin_page.nav_overview",
+      monitoring: "admin_page.nav_monitoring",
       users: "admin_page.nav_users",
       promos: "admin_page.nav_promos",
       logs: "admin_page.nav_logs",
@@ -215,6 +271,8 @@
   function loadSectionData(sectionName) {
     if (sectionName === "overview") {
       loadOverviewAndAnalytics();
+    } else if (sectionName === "monitoring") {
+      loadMonitoring();
     } else if (sectionName === "users") {
       loadUsers();
     } else if (sectionName === "promos") {
@@ -259,17 +317,230 @@
       window.clearInterval(state.liveTimer);
       state.liveTimer = null;
     }
+    if (state.monitoringTimer) {
+      window.clearInterval(state.monitoringTimer);
+      state.monitoringTimer = null;
+    }
   }
 
   function syncLiveMonitorState() {
-    const shouldRun = state.section === "overview" && document.visibilityState === "visible";
-    if (!shouldRun) {
-      stopLiveMonitor();
-      return;
+    const isVisible = document.visibilityState === "visible";
+    const shouldPollOverview = state.section === "overview" && isVisible;
+    const shouldPollMonitoring = state.section === "monitoring" && isVisible;
+
+    if (!shouldPollOverview && state.liveTimer) {
+      window.clearInterval(state.liveTimer);
+      state.liveTimer = null;
     }
-    if (!state.liveTimer) {
+    if (shouldPollOverview && !state.liveTimer) {
       pollLiveHealth();
       state.liveTimer = window.setInterval(pollLiveHealth, LIVE_POLL_MS);
+    }
+
+    if (!shouldPollMonitoring && state.monitoringTimer) {
+      window.clearInterval(state.monitoringTimer);
+      state.monitoringTimer = null;
+    }
+    if (shouldPollMonitoring && !state.monitoringTimer) {
+      state.monitoringTimer = window.setInterval(() => {
+        if (state.section === "monitoring" && document.visibilityState === "visible") {
+          loadMonitoring({ silent: true });
+        }
+      }, MONITORING_POLL_MS);
+    }
+  }
+
+  /* ========================================================================
+   * ВКЛАДКА 1B: МОНИТОРИНГ СЕРВЕРА И OLLAMA (/api/admin/monitoring)
+   * ======================================================================== */
+  function setProgressBar(barId, pct) {
+    const bar = $(barId);
+    if (!bar) return;
+    const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+    bar.style.width = `${clamped}%`;
+    bar.classList.toggle("is-high", clamped >= 85);
+    bar.classList.toggle("is-warn", clamped >= 65 && clamped < 85);
+  }
+
+  async function loadMonitoring({ silent = false } = {}) {
+    try {
+      const data = await apiJson("/api/admin/monitoring");
+      renderMonitoring(data);
+    } catch (err) {
+      if (!silent) {
+        showToast((err && err.message) || tr("admin_page.load_err"), true);
+      }
+    }
+  }
+
+  function renderMonitoring(data) {
+    const host = (data && data.host) || {};
+    const cpu = host.cpu || {};
+    const ram = host.ram || {};
+    const disk = host.disk || {};
+    const uptime = host.uptime || {};
+    const db = host.database || {};
+    const gpu = (data && data.gpu) || {};
+    const ollama = (data && data.ollama) || {};
+    const portal = (data && data.portal) || {};
+
+    // Update topbar live pills from monitoring snapshot too
+    renderLiveHealth({
+      active_generations: portal.active_generations,
+      bg_tasks_count: portal.bg_tasks_count,
+    });
+
+    // CPU
+    const cpuPct = cpu.percent !== null && cpu.percent !== undefined ? `${cpu.percent}%` : "—";
+    if ($("ap-mon-cpu-pct")) $("ap-mon-cpu-pct").textContent = cpuPct;
+    setProgressBar("ap-mon-cpu-bar", cpu.percent || 0);
+    if ($("ap-mon-cpu-meta")) {
+      const parts = [tr("admin_page.monitoring.cores_label", { n: cpu.cores || 1 })];
+      if (Array.isArray(cpu.load_avg) && cpu.load_avg.length) {
+        parts.push(tr("admin_page.monitoring.load_avg", { vals: cpu.load_avg.join(" / ") }));
+      }
+      $("ap-mon-cpu-meta").textContent = parts.join(" · ");
+    }
+
+    // RAM
+    const ramPct = ram.percent !== null && ram.percent !== undefined ? `${ram.percent}%` : "—";
+    if ($("ap-mon-ram-pct")) $("ap-mon-ram-pct").textContent = ramPct;
+    setProgressBar("ap-mon-ram-bar", ram.percent || 0);
+    if ($("ap-mon-ram-meta")) {
+      $("ap-mon-ram-meta").textContent =
+        ram.total_bytes > 0
+          ? `${formatBytes(ram.used_bytes)} / ${formatBytes(ram.total_bytes)}`
+          : "—";
+    }
+
+    // Disk
+    const diskPct = disk.percent !== null && disk.percent !== undefined ? `${disk.percent}%` : "—";
+    if ($("ap-mon-disk-pct")) $("ap-mon-disk-pct").textContent = diskPct;
+    setProgressBar("ap-mon-disk-bar", disk.percent || 0);
+    if ($("ap-mon-disk-meta")) {
+      $("ap-mon-disk-meta").textContent =
+        disk.total_bytes > 0
+          ? `${formatBytes(disk.used_bytes)} / ${formatBytes(disk.total_bytes)}`
+          : "—";
+    }
+
+    // GPU
+    const gpuBody = $("ap-mon-gpu-body");
+    const gpuPctEl = $("ap-mon-gpu-pct");
+    if (gpuBody) {
+      clearNode(gpuBody);
+      const gpus = Array.isArray(gpu.gpus) ? gpu.gpus : [];
+      if (!gpu.available || !gpus.length) {
+        if (gpuPctEl) gpuPctEl.textContent = "—";
+        const msg = document.createElement("span");
+        msg.className = "admin-mon-meta";
+        msg.textContent = tr("admin_page.monitoring.gpu_unavailable");
+        gpuBody.appendChild(msg);
+      } else {
+        if (gpuPctEl) gpuPctEl.textContent = `${gpus[0].utilization_percent}%`;
+        gpus.forEach((g) => {
+          const nameLine = document.createElement("div");
+          nameLine.className = "admin-mon-meta";
+          const tempPart = g.temperature_c !== null && g.temperature_c !== undefined ? ` · ${g.temperature_c}°C` : "";
+          nameLine.textContent = `${g.name}${tempPart}`;
+          gpuBody.appendChild(nameLine);
+
+          const prog = document.createElement("div");
+          prog.className = "admin-mon-progress";
+          const fill = document.createElement("div");
+          fill.className = "admin-mon-progress-fill";
+          const vp = Math.max(0, Math.min(100, Number(g.vram_percent) || 0));
+          fill.style.width = `${vp}%`;
+          if (vp >= 85) fill.classList.add("is-high");
+          else if (vp >= 65) fill.classList.add("is-warn");
+          prog.appendChild(fill);
+          gpuBody.appendChild(prog);
+
+          const vramLine = document.createElement("div");
+          vramLine.className = "admin-mon-meta";
+          vramLine.textContent = `VRAM: ${formatBytes(g.vram_used_bytes)} / ${formatBytes(g.vram_total_bytes)} (${vp}%)`;
+          gpuBody.appendChild(vramLine);
+        });
+      }
+    }
+
+    // Ollama /api/ps table
+    const ollamaBadge = $("ap-mon-ollama-badge");
+    if (ollamaBadge) {
+      const online = Boolean(ollama.online);
+      ollamaBadge.className = `admin-badge-pill ${online ? "is-active" : "is-blocked"}`;
+      ollamaBadge.textContent = online
+        ? tr("admin_page.monitoring.ollama_online")
+        : tr("admin_page.monitoring.ollama_offline");
+    }
+
+    const psTbody = $("ap-mon-ps-tbody");
+    if (psTbody) {
+      clearNode(psTbody);
+      const running = Array.isArray(ollama.running_models) ? ollama.running_models : [];
+      if (!running.length) {
+        const trEl = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 4;
+        td.textContent = tr("admin_page.monitoring.no_running_models");
+        trEl.appendChild(td);
+        psTbody.appendChild(trEl);
+      } else {
+        running.forEach((m) => {
+          const trEl = document.createElement("tr");
+          const cells = [
+            String(m.name || "unknown"),
+            formatBytes(m.size),
+            formatBytes(m.size_vram),
+            m.remaining_seconds !== null && m.remaining_seconds !== undefined
+              ? formatDurationSeconds(m.remaining_seconds)
+              : m.expires_at
+              ? formatDateTime(m.expires_at)
+              : "—",
+          ];
+          cells.forEach((val) => {
+            const td = document.createElement("td");
+            td.textContent = val;
+            trEl.appendChild(td);
+          });
+          psTbody.appendChild(trEl);
+        });
+      }
+    }
+
+    // Portal runtime KPIs
+    const setText = (id, val) => {
+      const node = $(id);
+      if (node) node.textContent = String(val);
+    };
+    setText("ap-mon-gen-limit", `${portal.active_generations ?? 0} / ${portal.max_concurrent_ollama ?? 0}`);
+    setText("ap-mon-bg-tasks", `${portal.bg_tasks_count ?? 0}`);
+    setText("ap-mon-uptime-proc", formatDurationSeconds(uptime.process_seconds));
+    setText("ap-mon-uptime-sys", formatDurationSeconds(uptime.system_seconds));
+    const dbText = db.size_bytes !== null && db.size_bytes !== undefined
+      ? `${String(db.engine || "sqlite").toUpperCase()} (${formatBytes(db.size_bytes)})`
+      : String(db.engine || "postgresql").toUpperCase();
+    setText("ap-mon-db", dbText);
+    const fb = portal.feedback_dataset || {};
+    setText("ap-mon-feedback", fb.entries ?? 0);
+
+    const installedBox = $("ap-mon-installed-models");
+    if (installedBox) {
+      clearNode(installedBox);
+      const installed = Array.isArray(ollama.installed_models) ? ollama.installed_models : [];
+      if (!installed.length) {
+        const empty = document.createElement("span");
+        empty.className = "admin-mon-meta";
+        empty.textContent = "—";
+        installedBox.appendChild(empty);
+      } else {
+        installed.forEach((name) => {
+          const pill = document.createElement("span");
+          pill.className = "admin-engine-pill online";
+          pill.textContent = String(name);
+          installedBox.appendChild(pill);
+        });
+      }
     }
   }
 
@@ -467,17 +738,20 @@
       row.className = "admin-bar-row";
 
       const nameEl = document.createElement("span");
-      nameEl.textContent = String(item.model_id || "unknown");
+      nameEl.textContent = String(item.name || item.model_id || "unknown");
+      nameEl.title = String(item.model_id || "");
 
       const track = document.createElement("div");
       track.className = "admin-bar-track";
       const fill = document.createElement("div");
       fill.className = "admin-bar-fill";
-      fill.style.width = `${Math.max(2, Math.min(100, Number(item.share_pct || 0)))}%`;
+      const reqCount = Number(item.requests || 0);
+      const pct = reqCount > 0 ? Math.max(2, Math.min(100, Number(item.share_pct || 0))) : 0;
+      fill.style.width = `${pct}%`;
       track.appendChild(fill);
 
       const valEl = document.createElement("span");
-      valEl.textContent = `${item.requests} (${item.share_pct}%)`;
+      valEl.textContent = `${reqCount} (${item.share_pct}%)`;
 
       row.appendChild(nameEl);
       row.appendChild(track);
@@ -498,7 +772,18 @@
     const rate = Number(fb.up_rate || 0);
 
     if (rateBadge) {
-      rateBadge.textContent = total > 0 ? `${rate}% 👍` : "—";
+      clearNode(rateBadge);
+      if (total > 0) {
+        const wrap = document.createElement("span");
+        wrap.className = "admin-inline-metric";
+        const txt = document.createElement("span");
+        txt.textContent = `${rate}%`;
+        wrap.appendChild(txt);
+        wrap.appendChild(createThumbSvg("up"));
+        rateBadge.appendChild(wrap);
+      } else {
+        rateBadge.textContent = "—";
+      }
     }
 
     if (total <= 0) {
@@ -510,8 +795,21 @@
     }
 
     const summaryLine = document.createElement("div");
-    summaryLine.className = "admin-page-info";
-    summaryLine.textContent = `${tr("admin_page.feedback_total")}: ${total} (👍 ${up} / 👎 ${down})`;
+    summaryLine.className = "admin-page-info admin-inline-metric";
+    const totalTxt = document.createElement("span");
+    totalTxt.textContent = `${tr("admin_page.feedback_total")}: ${total} ·`;
+    summaryLine.appendChild(totalTxt);
+    summaryLine.appendChild(createThumbSvg("up"));
+    const upNum = document.createElement("span");
+    upNum.textContent = String(up);
+    summaryLine.appendChild(upNum);
+    const sepTxt = document.createElement("span");
+    sepTxt.textContent = "/";
+    summaryLine.appendChild(sepTxt);
+    summaryLine.appendChild(createThumbSvg("down"));
+    const downNum = document.createElement("span");
+    downNum.textContent = String(down);
+    summaryLine.appendChild(downNum);
     box.appendChild(summaryLine);
 
     if (fb.truncated) {
@@ -542,7 +840,15 @@
       track.appendChild(fill);
 
       const val = document.createElement("span");
-      val.textContent = `👍${mUp} 👎${mDown}`;
+      val.className = "admin-inline-metric";
+      val.appendChild(createThumbSvg("up"));
+      const uTxt = document.createElement("span");
+      uTxt.textContent = String(mUp);
+      val.appendChild(uTxt);
+      val.appendChild(createThumbSvg("down"));
+      const dTxt = document.createElement("span");
+      dTxt.textContent = String(mDown);
+      val.appendChild(dTxt);
 
       row.appendChild(label);
       row.appendChild(track);
@@ -1539,6 +1845,9 @@
         loadSectionData(state.section);
         pollLiveHealth();
       });
+    }
+    if ($("ap-mon-refresh-btn")) {
+      $("ap-mon-refresh-btn").addEventListener("click", () => loadMonitoring());
     }
 
     // Users filters & pagination

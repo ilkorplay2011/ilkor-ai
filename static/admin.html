@@ -62,6 +62,13 @@
           <span data-i18n="admin_page.nav_overview">Overview & Analytics</span>
         </button>
 
+        <button type="button" class="admin-nav-btn" data-admin-section="monitoring" role="tab" aria-selected="false">
+          <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+          </svg>
+          <span data-i18n="admin_page.nav_monitoring">Monitoring</span>
+        </button>
+
         <button type="button" class="admin-nav-btn" data-admin-section="users" role="tab" aria-selected="false">
           <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
@@ -224,6 +231,117 @@
                 <h2 class="admin-card-title" data-i18n="admin_page.top_users_title">Top Active Users</h2>
               </div>
               <div id="ap-top-users" class="admin-list-box"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 1B: SYSTEM & OLLAMA MONITORING -->
+        <section id="section-monitoring" class="admin-section hidden" data-section="monitoring">
+          <div class="admin-mon-grid">
+            <!-- CPU -->
+            <div class="admin-card admin-mon-card">
+              <div class="admin-card-head">
+                <h2 class="admin-card-title" data-i18n="admin_page.monitoring.cpu">CPU</h2>
+                <strong id="ap-mon-cpu-pct" class="admin-muted-badge">—</strong>
+              </div>
+              <div class="admin-mon-progress">
+                <div id="ap-mon-cpu-bar" class="admin-mon-progress-fill"></div>
+              </div>
+              <div id="ap-mon-cpu-meta" class="admin-mon-meta">—</div>
+            </div>
+
+            <!-- RAM -->
+            <div class="admin-card admin-mon-card">
+              <div class="admin-card-head">
+                <h2 class="admin-card-title" data-i18n="admin_page.monitoring.ram">Memory (RAM)</h2>
+                <strong id="ap-mon-ram-pct" class="admin-muted-badge">—</strong>
+              </div>
+              <div class="admin-mon-progress">
+                <div id="ap-mon-ram-bar" class="admin-mon-progress-fill"></div>
+              </div>
+              <div id="ap-mon-ram-meta" class="admin-mon-meta">—</div>
+            </div>
+
+            <!-- Disk -->
+            <div class="admin-card admin-mon-card">
+              <div class="admin-card-head">
+                <h2 class="admin-card-title" data-i18n="admin_page.monitoring.disk">Disk Storage</h2>
+                <strong id="ap-mon-disk-pct" class="admin-muted-badge">—</strong>
+              </div>
+              <div class="admin-mon-progress">
+                <div id="ap-mon-disk-bar" class="admin-mon-progress-fill"></div>
+              </div>
+              <div id="ap-mon-disk-meta" class="admin-mon-meta">—</div>
+            </div>
+
+            <!-- GPU -->
+            <div class="admin-card admin-mon-card">
+              <div class="admin-card-head">
+                <h2 class="admin-card-title" data-i18n="admin_page.monitoring.gpu">GPU / VRAM</h2>
+                <strong id="ap-mon-gpu-pct" class="admin-muted-badge">—</strong>
+              </div>
+              <div id="ap-mon-gpu-body" class="admin-mon-gpu-body">
+                <span class="admin-mon-meta" data-i18n="admin_page.monitoring.gpu_unavailable">Not available in this environment</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Active Ollama Models (/api/ps) -->
+          <div class="admin-card">
+            <div class="admin-card-head">
+              <h2 class="admin-card-title" data-i18n="admin_page.monitoring.ollama_ps_title">Active Models in Memory (Ollama /api/ps)</h2>
+              <span id="ap-mon-ollama-badge" class="admin-badge-pill">—</span>
+            </div>
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="admin_page.monitoring.col_model">Model</th>
+                    <th data-i18n="admin_page.monitoring.col_size">Total Size</th>
+                    <th data-i18n="admin_page.monitoring.col_vram">VRAM</th>
+                    <th data-i18n="admin_page.monitoring.col_keep_alive">Keep-Alive</th>
+                  </tr>
+                </thead>
+                <tbody id="ap-mon-ps-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Portal Load & Installed Models -->
+          <div class="admin-card">
+            <div class="admin-card-head">
+              <h2 class="admin-card-title" data-i18n="admin_page.monitoring.portal_load_title">Portal Load & Runtime</h2>
+              <button id="ap-mon-refresh-btn" type="button" class="admin-btn admin-btn-secondary admin-btn-sm" data-i18n="admin_page.monitoring.refresh_now">Refresh Now</button>
+            </div>
+            <div class="admin-kpi-grid">
+              <div class="admin-stat-mini">
+                <span class="admin-kpi-label" data-i18n="admin_page.monitoring.active_gen_limit">Active Generations / Limit</span>
+                <strong id="ap-mon-gen-limit">—</strong>
+              </div>
+              <div class="admin-stat-mini">
+                <span class="admin-kpi-label" data-i18n="admin_page.monitoring.bg_tasks">Background Tasks</span>
+                <strong id="ap-mon-bg-tasks">—</strong>
+              </div>
+              <div class="admin-stat-mini">
+                <span class="admin-kpi-label" data-i18n="admin_page.monitoring.uptime_process">Process Uptime</span>
+                <strong id="ap-mon-uptime-proc">—</strong>
+              </div>
+              <div class="admin-stat-mini">
+                <span class="admin-kpi-label" data-i18n="admin_page.monitoring.uptime_system">System Uptime</span>
+                <strong id="ap-mon-uptime-sys">—</strong>
+              </div>
+              <div class="admin-stat-mini">
+                <span class="admin-kpi-label" data-i18n="admin_page.monitoring.database">Database</span>
+                <strong id="ap-mon-db">—</strong>
+              </div>
+              <div class="admin-stat-mini">
+                <span class="admin-kpi-label" data-i18n="admin_page.monitoring.feedback_entries">Feedback Entries</span>
+                <strong id="ap-mon-feedback">—</strong>
+              </div>
+            </div>
+            <div class="admin-field">
+              <span data-i18n="admin_page.monitoring.installed_models">Installed Ollama Models</span>
+              <div id="ap-mon-installed-models" class="admin-engine-grid"></div>
             </div>
           </div>
         </section>

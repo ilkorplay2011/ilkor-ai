@@ -158,6 +158,10 @@ class AdminAnalyticsBackendTests(unittest.TestCase):
         self.assertEqual(data["daily_requests"][-1]["total"], 3)
         self.assertEqual(data["models_breakdown"][0]["model_id"], FLASH_MODEL_ID)
         self.assertEqual(data["models_breakdown"][0]["requests"], 2)
+        breakdown_ids = [m["model_id"] for m in data["models_breakdown"]]
+        for active_mid in app_config.ACTIVE_MODEL_IDS:
+            self.assertIn(active_mid, breakdown_ids)
+        self.assertTrue(all(m.get("name") for m in data["models_breakdown"]))
         self.assertEqual(data["top_users"][0]["username"], "an_member")
         self.assertEqual(data["top_users"][0]["requests"], 2)
         self.assertEqual(data["studios_summary"]["slides_projects"], 1)
@@ -322,8 +326,68 @@ class AdminAnalyticsBackendTests(unittest.TestCase):
         self.assertIn("visibilitychange", js_src)
         self.assertIn("beforeunload", js_src)
         self.assertIn("/api/admin/analytics", js_src)
+        self.assertIn("/api/admin/monitoring", js_src)
         self.assertIn("/api/admin/security-events", js_src)
         self.assertIn("/api/admin/feedback/export", js_src)
+        self.assertNotIn("👍", js_src)
+        self.assertNotIn("👎", js_src)
+
+    def test_admin_monitoring_endpoint_permissions_and_payload(self) -> None:
+        from backend.routes import admin as admin_route
+
+        create_user("mon_admin", hash_password("AdminPass123"), self.db_path)
+        create_user("mon_user", hash_password("UserPass123"), self.db_path)
+
+        async def _fake_ps(_client):
+            return {
+                "online": True,
+                "models": [
+                    {
+                        "name": "ilkor-ai-flash:latest",
+                        "size": 3200000000,
+                        "size_vram": 3200000000,
+                        "expires_at": "2099-01-01T00:00:00Z",
+                        "remaining_seconds": 300,
+                    }
+                ],
+            }
+
+        async def _fake_status(_client):
+            return {"online": True, "installed_models": ["ilkor-ai-flash:latest"]}
+
+        with TestClient(app_module.app) as client:
+            app_module.app.state.db_path = self.db_path
+            app_module.app.state.rate_limit_buckets = {}
+
+            # Гость -> 401
+            self.assertEqual(client.get("/api/admin/monitoring").status_code, 401)
+
+            # Обычный пользователь -> 403
+            self._login(client, "mon_user", "UserPass123")
+            self.assertEqual(client.get("/api/admin/monitoring").status_code, 403)
+
+            # Админ -> 200 + no-store + структура
+            self._login(client, "mon_admin", "AdminPass123")
+            with (
+                patch.object(admin_route, "fetch_ollama_ps", side_effect=_fake_ps),
+                patch.object(admin_route, "check_ollama_status", side_effect=_fake_status),
+                patch.object(admin_route, "collect_gpu_metrics", return_value={"available": False, "gpus": []}),
+            ):
+                r_mon = client.get("/api/admin/monitoring")
+                self.assertEqual(r_mon.status_code, 200)
+                self.assertEqual(r_mon.headers.get("cache-control"), "no-store")
+                body = r_mon.json()
+                self.assertIn("host", body)
+                self.assertIn("cpu", body["host"])
+                self.assertIn("ram", body["host"])
+                self.assertIn("disk", body["host"])
+                self.assertIn("gpu", body)
+                self.assertFalse(body["gpu"]["available"])
+                self.assertTrue(body["ollama"]["online"])
+                self.assertEqual(len(body["ollama"]["running_models"]), 1)
+                self.assertEqual(body["ollama"]["running_models"][0]["name"], "ilkor-ai-flash:latest")
+                self.assertIn("active_generations", body["portal"])
+                self.assertIn("max_concurrent_ollama", body["portal"])
 
 
 if __name__ == "__main__":

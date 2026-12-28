@@ -33,6 +33,11 @@ from backend.database import (
 from backend.ollama_client import check_ollama_status
 from backend.rate_limit import enforce_rate_limit, get_client_ip
 from backend.routes.auth import _ADMIN_ERROR_MESSAGES
+from backend.system_monitor import (
+    collect_gpu_metrics,
+    collect_host_metrics,
+    fetch_ollama_ps,
+)
 from config import (
     FLASH_LITE_15_MODEL_ID,
     FLASH_LITE_MODEL_ID,
@@ -250,6 +255,56 @@ async def admin_export_feedback(
             "Cache-Control": "no-store",
         },
     )
+
+
+@router.get("/admin/monitoring")
+async def admin_monitoring(
+    request: Request,
+    response: Response,
+    admin: dict = Depends(require_admin),
+) -> dict:
+    """Живые метрики хоста (CPU/RAM/Disk/GPU), активных моделей Ollama (/api/ps) и нагрузки портала."""
+    enforce_rate_limit(
+        request,
+        "admin_monitoring",
+        f"admin:{admin['id']}",
+        max_requests=60,
+        window_seconds=60.0,
+        message="Слишком много запросов мониторинга. Попробуйте через минуту.",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    db_path = request.app.state.db_path
+    client = request.app.state.http_client
+
+    host_metrics, gpu_metrics, ollama_ps, ollama_status, feedback_meta = await asyncio.gather(
+        asyncio.to_thread(collect_host_metrics, db_path),
+        asyncio.to_thread(collect_gpu_metrics),
+        fetch_ollama_ps(client),
+        check_ollama_status(client),
+        asyncio.to_thread(_get_feedback_dataset_meta),
+    )
+
+    bg_tasks = getattr(request.app.state, "bg_tasks", None)
+    bg_tasks_count = len(bg_tasks) if bg_tasks is not None else 0
+    active_generations = int(getattr(request.app.state, "active_generations", 0) or 0)
+    installed_models = sorted(set(ollama_status.get("installed_models") or []))
+
+    return {
+        "host": host_metrics,
+        "gpu": gpu_metrics,
+        "ollama": {
+            "online": bool(ollama_status.get("online")) or bool(ollama_ps.get("online")),
+            "running_models": ollama_ps.get("models") or [],
+            "installed_models": installed_models,
+        },
+        "portal": {
+            "active_generations": active_generations,
+            "max_concurrent_ollama": int(config.MAX_CONCURRENT_OLLAMA),
+            "bg_tasks_count": bg_tasks_count,
+            "max_concurrent_memory_extract": int(config.MAX_CONCURRENT_MEMORY_EXTRACT),
+            "feedback_dataset": feedback_meta,
+        },
+    }
 
 
 @router.get("/admin/analytics")
