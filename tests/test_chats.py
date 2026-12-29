@@ -2060,11 +2060,10 @@ class ChatTests(IlkorPortalTestCase):
         self.assertNotIn("sidebar-footer", index_html)
         self.assertNotIn('id="ollama-status"', index_html)
         self.assertNotIn('id="refresh-status-btn"', index_html)
-        self.assertIn("engine-pill", index_html)
+        self.assertIn('href="/admin"', index_html)
 
         self.assertNotIn(".sidebar-footer", style_css)
         self.assertNotIn(".ollama-status", style_css)
-        self.assertIn(".engine-pill .status-dot", style_css)
 
         self.assertIn("if (!el.ollamaStatus) return;", app_js)
         self.assertIn("if (el.refreshStatusBtn)", app_js)

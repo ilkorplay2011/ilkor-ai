@@ -174,13 +174,6 @@
     padding: var(--space-3) var(--space-4);
   }
 
-  .admin-summary-grid,
-  .admin-user-stats-grid,
-  .admin-fields-grid,
-  .admin-promo-grid {
-    grid-template-columns: 1fr;
-  }
-
   .promo-redeem-form {
     flex-direction: column;
   }

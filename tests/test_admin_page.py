@@ -558,6 +558,16 @@ class AdminAnalyticsBackendTests(unittest.TestCase):
             )
             self.assertEqual(r_reg_ok.status_code, 201)
 
+    def test_settings_links_directly_to_admin_page(self):
+        repo_root = Path(__file__).resolve().parent.parent
+        index_html = (repo_root / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="admin-tab-btn"', index_html)
+        self.assertIn('href="/admin"', index_html)
+        self.assertNotIn('id="tab-admin"', index_html)
+        self.assertNotIn('id="admin-user-modal"', index_html)
+        self.assertNotIn("/static/js/admin.js", index_html)
+        self.assertFalse((repo_root / "static" / "js" / "admin.js").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

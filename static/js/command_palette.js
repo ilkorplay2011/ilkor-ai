@@ -490,7 +490,6 @@ function handleDirectShortcutKeydown(event) {
 
   const blockingModalOpen =
     (el.authOverlay && !el.authOverlay.classList.contains("hidden")) ||
-    (el.adminUserModal && !el.adminUserModal.classList.contains("hidden")) ||
     (el.folderModal && !el.folderModal.classList.contains("hidden"));
   if (blockingModalOpen) return;
 

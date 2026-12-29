@@ -23,7 +23,6 @@ function handleSessionExpired() {
   closeExportMenu();
   closeChatContextMenu();
   closeFolderModal();
-  stopAdminLiveMonitor();
   closeSettingsModal();
   if (typeof closeCommandPalette === "function") {
     closeCommandPalette({ restoreFocus: false });
@@ -196,7 +195,7 @@ function closeAuthModal() {
 function renderAccountCard() {
   if (!state.user) {
     el.accountCard.classList.add("hidden");
-    el.adminTabBtn.classList.add("hidden");
+    if (el.adminTabBtn) el.adminTabBtn.classList.add("hidden");
     renderWelcomeGreeting();
     renderModelPicker();
     renderThinkingToggle();
@@ -209,7 +208,7 @@ function renderAccountCard() {
   renderWelcomeGreeting();
 
   el.accountProBadge.classList.toggle("hidden", u.plan !== "pro");
-  el.adminTabBtn.classList.toggle("hidden", u.role !== "admin");
+  if (el.adminTabBtn) el.adminTabBtn.classList.toggle("hidden", u.role !== "admin");
 
   updateSidebarQuotaBadge();
 
@@ -469,19 +468,14 @@ function openSettingsModal(tabName = "interface") {
 }
 
 function closeSettingsModal() {
-  stopAdminLiveMonitor();
   closeSettingsNavMenu();
   closeSecurityPasswordForm();
-  closeAdminUserModal();
   el.settingsModal.classList.add("hidden");
 }
 
 function switchSettingsTab(tabName) {
-  const validTabs = ["interface", "memory", "subscription", "security", "admin"];
-  let targetTab = validTabs.includes(tabName) ? tabName : "interface";
-  if (targetTab === "admin" && (!state.user || state.user.role !== "admin")) {
-    targetTab = "interface";
-  }
+  const validTabs = ["interface", "memory", "subscription", "security"];
+  const targetTab = validTabs.includes(tabName) ? tabName : "interface";
   state.activeSettingsTab = targetTab;
   closeSettingsNavMenu();
 
@@ -494,20 +488,13 @@ function switchSettingsTab(tabName) {
   }
   updateSettingsNavTrigger(targetTab);
 
-  if (el.settingsModalCard) {
-    el.settingsModalCard.classList.toggle("modal-card-wide", targetTab === "admin");
-  }
   if (el.tabInterface) el.tabInterface.classList.toggle("hidden", targetTab !== "interface");
   if (el.tabMemory) el.tabMemory.classList.toggle("hidden", targetTab !== "memory");
   if (el.tabSubscription) el.tabSubscription.classList.toggle("hidden", targetTab !== "subscription");
   if (el.tabSecurity) el.tabSecurity.classList.toggle("hidden", targetTab !== "security");
-  if (el.tabAdmin) el.tabAdmin.classList.toggle("hidden", targetTab !== "admin");
 
   if (targetTab !== "security") {
     closeSecurityPasswordForm();
-  }
-  if (targetTab !== "admin") {
-    stopAdminLiveMonitor();
   }
   if (targetTab === "interface") {
     if (el.interfaceLangSelect) el.interfaceLangSelect.value = currentLang();
@@ -516,10 +503,6 @@ function switchSettingsTab(tabName) {
   if (targetTab === "memory") loadMemoryFacts();
   if (targetTab === "subscription") renderSubscriptionPanel();
   if (targetTab === "security") loadSecurityTab();
-  if (targetTab === "admin") {
-    loadAdminDashboard();
-    startAdminLiveMonitor();
-  }
 }
 
 

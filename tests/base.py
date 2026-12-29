@@ -115,7 +115,6 @@ _APP_JS_MODULE_NAMES: tuple[str, ...] = (
     "state.js",
     "auth.js",
     "security.js",
-    "admin.js",
     "voice.js",
     "render/markdown.js",
     "render/code.js",

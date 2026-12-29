@@ -387,69 +387,6 @@ function bindEvents() {
   if (el.securityRevokeAllBtn) {
     el.securityRevokeAllBtn.addEventListener("click", revokeAllOtherSessionsUI);
   }
-  el.adminRefreshBtn.addEventListener("click", loadAdminDashboard);
-  if (el.adminExportFeedbackBtn) {
-    el.adminExportFeedbackBtn.addEventListener("click", exportAdminFeedbackDataset);
-  }
-  if (el.adminLimitsForm) {
-    el.adminLimitsForm.addEventListener("submit", saveGlobalLimits);
-  }
-  el.adminSubtabButtons.forEach((btn) => {
-    btn.addEventListener("click", () => switchAdminSubtab(btn.dataset.adminSubtab));
-  });
-  if (el.adminUserSearch) {
-    el.adminUserSearch.addEventListener("input", () => {
-      clearTimeout(state.adminSearchTimer);
-      state.adminSearchTimer = setTimeout(loadAdminUsers, 220);
-    });
-  }
-  if (el.adminFilterPlan) {
-    el.adminFilterPlan.addEventListener("change", loadAdminUsers);
-  }
-  if (el.adminFilterStatus) {
-    el.adminFilterStatus.addEventListener("change", loadAdminUsers);
-  }
-  if (el.adminPromoGenBtn) {
-    el.adminPromoGenBtn.addEventListener("click", generateRandomPromoIntoInput);
-  }
-  if (el.adminPromoForm) {
-    el.adminPromoForm.addEventListener("submit", submitCreatePromo);
-  }
-  if (el.adminLogsActionFilter) {
-    el.adminLogsActionFilter.addEventListener("change", () => loadAdminLogs({ reset: true }));
-  }
-  if (el.adminLogsSearch) {
-    el.adminLogsSearch.addEventListener("input", () => {
-      clearTimeout(state.adminLogsSearchTimer);
-      state.adminLogsSearchTimer = setTimeout(() => loadAdminLogs({ reset: true }), 220);
-    });
-  }
-  if (el.adminLogsRefreshBtn) {
-    el.adminLogsRefreshBtn.addEventListener("click", () => loadAdminLogs({ reset: true }));
-  }
-  if (el.adminLogsLoadMoreBtn) {
-    el.adminLogsLoadMoreBtn.addEventListener("click", () => loadAdminLogs({ reset: false }));
-  }
-  if (el.adminUserModalClose) {
-    el.adminUserModalClose.addEventListener("click", closeAdminUserModal);
-  }
-  if (el.adminUserModal) {
-    el.adminUserModal.addEventListener("click", (e) => {
-      if (e.target === el.adminUserModal) closeAdminUserModal();
-    });
-  }
-  el.adminQuickSubButtons.forEach((btn) => {
-    btn.addEventListener("click", () => applyQuickSubscription(btn.dataset.quickSub));
-  });
-  if (el.adminSaveUserBtn) {
-    el.adminSaveUserBtn.addEventListener("click", saveAdminUserDetails);
-  }
-  if (el.adminResetQuotaBtn) {
-    el.adminResetQuotaBtn.addEventListener("click", resetSelectedUserQuota);
-  }
-  if (el.adminToggleBlockBtn) {
-    el.adminToggleBlockBtn.addEventListener("click", toggleSelectedUserBlock);
-  }
 
   // Озвучка (edge-tts)
   populateVoices();
@@ -529,10 +466,6 @@ function bindEvents() {
       closeFolderModal();
       return;
     }
-    if (el.adminUserModal && !el.adminUserModal.classList.contains("hidden")) {
-      closeAdminUserModal();
-      return;
-    }
     if (state.openChatMenuId) {
       closeChatContextMenu();
       return;
@@ -603,21 +536,6 @@ function refreshLocalizedUI() {
   if (state.user) {
     renderAccountCard();
     renderMemoryList();
-    if (state.adminOverview) renderAdminOverview(state.adminOverview);
-    if (Array.isArray(state.adminUsers) && state.adminUsers.length > 0) {
-      renderAdminUsers(state.adminUsers);
-    } else if (el.adminUsersList && state.user.role === "admin") {
-      renderAdminUsers(state.adminUsers || []);
-    }
-    if (Array.isArray(state.adminPromos) && state.user.role === "admin") {
-      renderAdminPromos(state.adminPromos);
-    }
-    if (Array.isArray(state.adminLogs) && state.user.role === "admin") {
-      renderAdminLogs();
-    }
-    if (state.adminSelectedUser && el.adminUserModal && !el.adminUserModal.classList.contains("hidden")) {
-      populateAdminUserModal(state.adminSelectedUser);
-    }
   }
 
   if (el.authOverlay && !el.authOverlay.classList.contains("hidden")) {

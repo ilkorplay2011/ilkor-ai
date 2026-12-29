@@ -67,7 +67,6 @@ _APP_MODULE_SCRIPTS: tuple[str, ...] = (
     "state.js",
     "auth.js",
     "security.js",
-    "admin.js",
     "voice.js",
     "render/markdown.js",
     "render/code.js",
