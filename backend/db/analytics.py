@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -380,3 +381,198 @@ def get_all_security_events(
         for row in rows
     ]
     return events, total
+
+
+_VALID_REASONING_MODES = frozenset(
+    {
+        "thinking_high",
+        "thinking_medium",
+        "thinking_low",
+        "thinking",
+        "instant",
+        "fast",
+        "standard",
+        "unknown",
+    }
+)
+_VALID_THINKING_LEVELS = frozenset({"high", "medium", "low", "auto", "off"})
+_FALLBACK_CODE_RE = re.compile(r"^[a-z0-9_]{1,48}$")
+
+
+def list_feedback_entries(
+    feedback_path: Path | None = None,
+    *,
+    rating: str = "all",
+    model: str | None = None,
+    device_type: str = "all",
+    reasoning_mode: str = "all",
+    search: str | None = None,
+    limit: int = 25,
+    offset: int = 0,
+    max_bytes: int = FEEDBACK_SUMMARY_MAX_BYTES,
+    max_lines: int = FEEDBACK_SUMMARY_MAX_LINES,
+) -> dict[str, Any]:
+    """Потоково читает анонимные записи dataset/feedback.jsonl с фильтрами и пагинацией."""
+    path = Path(feedback_path) if feedback_path is not None else config.get_feedback_path()
+    safe_limit = max(1, min(100, int(limit or 25)))
+    safe_offset = max(0, int(offset or 0))
+    rating_filter = (rating or "all").strip().lower()
+    model_filter = (model or "").strip()
+    if model_filter.lower() == "all":
+        model_filter = ""
+    device_filter = (device_type or "all").strip().lower()
+    reasoning_filter = (reasoning_mode or "all").strip().lower()
+    search_filter = (search or "").strip().lower()
+
+    if not path.is_file():
+        return {"items": [], "total": 0, "truncated": False, "models": [], "reasoning_modes": []}
+
+    parsed: list[dict[str, Any]] = []
+    models_seen: set[str] = set()
+    reasoning_seen: set[str] = set()
+    truncated = False
+    bytes_read = 0
+    lines_read = 0
+
+    try:
+        with path.open("rb") as fh:
+            for raw_line in fh:
+                bytes_read += len(raw_line)
+                lines_read += 1
+                if bytes_read > max_bytes or lines_read > max_lines:
+                    truncated = True
+                    break
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line.decode("utf-8", errors="replace"))
+                except Exception:
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+
+                item_rating = str(obj.get("rating") or "").strip().lower()
+                if item_rating not in {"up", "down"}:
+                    continue
+
+                item_model = str(obj.get("model") or "unknown").strip() or "unknown"
+                models_seen.add(item_model)
+
+                raw_device = str(obj.get("device_type") or "").strip().lower()
+                item_device = (
+                    raw_device
+                    if raw_device in {"desktop", "mobile", "tablet", "unknown"}
+                    else "unknown"
+                )
+                raw_lang = str(obj.get("lang") or "").strip().lower()
+                item_lang = raw_lang if raw_lang in {"en", "ru", "ka", "unknown"} else None
+                raw_os = str(obj.get("os") or "").strip() or None
+                raw_browser = str(obj.get("browser") or "").strip() or None
+                created_at = str(obj.get("created_at") or obj.get("timestamp") or "").strip()
+                prompt_text = str(obj.get("prompt") or "")
+                response_text = str(obj.get("response") or "")
+                raw_rt = obj.get("response_time_ms")
+                rt_ms = (
+                    int(raw_rt)
+                    if isinstance(raw_rt, (int, float)) and not isinstance(raw_rt, bool) and raw_rt >= 0
+                    else None
+                )
+                web_used = (
+                    bool(obj.get("web_search_used"))
+                    if "web_search_used" in obj and obj.get("web_search_used") is not None
+                    else None
+                )
+                has_att = (
+                    bool(obj.get("has_attachments"))
+                    if "has_attachments" in obj and obj.get("has_attachments") is not None
+                    else None
+                )
+
+                raw_rm = str(obj.get("reasoning_mode") or "").strip().lower()
+                item_rm = raw_rm if raw_rm in _VALID_REASONING_MODES else "unknown"
+                reasoning_seen.add(item_rm)
+
+                raw_tl = str(obj.get("thinking_level") or "").strip().lower()
+                item_tl = raw_tl if raw_tl in _VALID_THINKING_LEVELS else None
+
+                router_used = (
+                    bool(obj.get("router_used"))
+                    if "router_used" in obj and obj.get("router_used") is not None
+                    else None
+                )
+                memory_used = (
+                    bool(obj.get("memory_used"))
+                    if "memory_used" in obj and obj.get("memory_used") is not None
+                    else None
+                )
+                is_regen = (
+                    bool(obj.get("is_regenerated"))
+                    if "is_regenerated" in obj and obj.get("is_regenerated") is not None
+                    else None
+                )
+                raw_chars = obj.get("response_chars")
+                resp_chars = (
+                    int(raw_chars)
+                    if isinstance(raw_chars, (int, float)) and not isinstance(raw_chars, bool) and raw_chars >= 0
+                    else len(response_text)
+                )
+                raw_fb_code = str(obj.get("fallback_or_warning") or "").strip().lower()
+                fb_code = raw_fb_code if _FALLBACK_CODE_RE.match(raw_fb_code) else None
+
+                # Строгий whitelist полей — без user_id, username, email, ip, token, system_prompt
+                parsed.append(
+                    {
+                        "rating": item_rating,
+                        "model": item_model,
+                        "prompt": prompt_text,
+                        "response": response_text,
+                        "response_chars": resp_chars,
+                        "created_at": created_at,
+                        "lang": item_lang,
+                        "device_type": item_device,
+                        "os": raw_os,
+                        "browser": raw_browser,
+                        "web_search_used": web_used,
+                        "has_attachments": has_att,
+                        "response_time_ms": rt_ms,
+                        "reasoning_mode": item_rm,
+                        "thinking_level": item_tl,
+                        "router_used": router_used,
+                        "memory_used": memory_used,
+                        "is_regenerated": is_regen,
+                        "fallback_or_warning": fb_code,
+                    }
+                )
+    except OSError:
+        return {"items": [], "total": 0, "truncated": False, "models": [], "reasoning_modes": []}
+
+    parsed.reverse()
+
+    filtered: list[dict[str, Any]] = []
+    for item in parsed:
+        if rating_filter in {"up", "down"} and item["rating"] != rating_filter:
+            continue
+        if model_filter and item["model"] != model_filter:
+            continue
+        if device_filter in {"desktop", "mobile", "tablet", "unknown"} and item["device_type"] != device_filter:
+            continue
+        if reasoning_filter in _VALID_REASONING_MODES and item["reasoning_mode"] != reasoning_filter:
+            continue
+        if search_filter:
+            if (
+                search_filter not in item["prompt"].lower()
+                and search_filter not in item["response"].lower()
+            ):
+                continue
+        filtered.append(item)
+
+    total = len(filtered)
+    page_items = filtered[safe_offset : safe_offset + safe_limit]
+    return {
+        "items": page_items,
+        "total": total,
+        "truncated": truncated,
+        "models": sorted(models_seen),
+        "reasoning_modes": sorted(reasoning_seen),
+    }

@@ -296,6 +296,19 @@ def create_chat_event_generator(ctx: PreparedChatContext):
                 is_trivial=trivial_user_message,
                 thinking_level=requested_thinking_level,
             )
+            if effective_thinking:
+                reasoning_mode_val = (
+                    f"thinking_{effective_thinking_level}"
+                    if effective_thinking_level in ("low", "medium", "high")
+                    else "thinking"
+                )
+            elif selected_model in (FLASH_LITE_15_MODEL_ID, FLASH_LITE_MODEL_ID):
+                reasoning_mode_val = "instant"
+            elif selected_model == FLASH_MODEL_ID:
+                reasoning_mode_val = "fast"
+            else:
+                reasoning_mode_val = "standard"
+
             model_meta = {
                 "model": model_info["id"],
                 "name": model_info["name"],
@@ -307,6 +320,11 @@ def create_chat_event_generator(ctx: PreparedChatContext):
                 "thinking_level": effective_thinking_level,
                 "requested_thinking_level": requested_thinking_level,
                 "effective_thinking_level": effective_thinking_level,
+                "reasoning_mode": reasoning_mode_val,
+                "router_used": bool(payload.mode != "manual" or routed_category),
+                "memory_used": bool(memory_facts),
+                "is_regenerated": bool(payload.regenerate or regen_prior_variants),
+                "fallback_or_warning": None,
                 "mode": payload.mode,
                 "routed_category": routed_category,
                 "chat_id": active_chat_id,
@@ -443,6 +461,8 @@ def create_chat_event_generator(ctx: PreparedChatContext):
                         httpx.HTTPError,
                     ) as vis_exc:
                         vision_failed = True
+                        if model_meta is not None:
+                            model_meta["fallback_or_warning"] = "vision_failed"
                         err_reason = format_exception_reason(vis_exc)
                         logging.getLogger("ilkor.vision").warning(
                             "Ошибка модуля зрения ilkor-vision: %s", err_reason
@@ -560,12 +580,15 @@ def create_chat_event_generator(ctx: PreparedChatContext):
                 )
 
                 if len(sources_items) == 0 or search_payload.get("warning"):
+                    warn_code_val = search_payload.get("warning_code") or "search_empty_warning"
+                    if model_meta is not None and not model_meta.get("fallback_or_warning"):
+                        model_meta["fallback_or_warning"] = str(warn_code_val)[:48]
                     yield format_sse(
                         "status",
                         {
                             "stage": "warning",
                             "level": "warning",
-                            "status_code": search_payload.get("warning_code") or "search_empty_warning",
+                            "status_code": warn_code_val,
                             "params": search_payload.get("warning_params") or {},
                             "message": (
                                 search_payload.get("warning")
@@ -842,6 +865,13 @@ def create_chat_event_generator(ctx: PreparedChatContext):
                             if full_thinking
                             else clean_answer
                         )
+
+                        if model_meta is not None:
+                            if fallback_attempted and not model_meta.get("fallback_or_warning"):
+                                model_meta["fallback_or_warning"] = "no_think_fallback"
+                            raw_dur = chunk.get("total_duration_ms")
+                            if isinstance(raw_dur, (int, float)) and raw_dur >= 0:
+                                model_meta["response_time_ms"] = int(round(raw_dur))
 
                         saved_msg_id: int | None = None
                         saved_variants: list[dict] | None = None

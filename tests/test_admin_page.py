@@ -619,6 +619,222 @@ class AdminAnalyticsBackendTests(unittest.TestCase):
         self.assertIn("function currentLang(", admin_js)
         self.assertIn("window.getLang", admin_js)
 
+    def test_admin_feedback_metadata_anonymity_and_filters(self):
+        import json
+        import config
+        from backend.database import add_message, create_chat
+
+        fb_path = self.db_path.parent / "test_feedback.jsonl"
+        create_user("fb_admin", hash_password("AdminPass123"), self.db_path)
+        fb_user = create_user("fb_user", hash_password("UserPass123"), self.db_path)
+        chat = create_chat(fb_user["id"], "FB Chat", self.db_path)
+        add_message(chat["id"], "user", "Explain quantum spin", db_path=self.db_path)
+        a_msg = add_message(
+            chat["id"],
+            "assistant",
+            "Quantum spin is intrinsic angular momentum.",
+            model_meta={
+                "model": "ilkor-flash",
+                "response_time_ms": 412,
+                "reasoning_mode": "thinking_high",
+                "thinking_level": "high",
+                "router_used": True,
+                "memory_used": True,
+                "is_regenerated": True,
+                "fallback_or_warning": "search_unavailable_warning",
+            },
+            sources=[{"title": "Wiki", "url": "https://example.org", "domain": "example.org"}],
+            db_path=self.db_path,
+        )
+
+        # Записываем старую (legacy) запись без новых метаданных и с лишними PII-полями (проверка whitelist)
+        fb_path.write_text(
+            json.dumps(
+                {
+                    "timestamp": "2026-01-01T00:00:00+00:00",
+                    "rating": "down",
+                    "model": "ilkor-pro",
+                    "prompt": "Old prompt text",
+                    "response": "Old response text",
+                    "username": "leak_me_not",
+                    "email": "secret@example.com",
+                    "ip": "1.2.3.4",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+        with patch.object(config, "get_feedback_path", return_value=fb_path), patch(
+            "backend.routes.files_feedback.get_feedback_path", return_value=fb_path
+        ):
+            with TestClient(app_module.app) as client:
+                app_module.app.state.db_path = self.db_path
+                app_module.app.state.rate_limit_buckets = {}
+
+                # Гость и обычный пользователь не имеют доступа
+                self.assertEqual(client.get("/api/admin/feedback").status_code, 401)
+                self._login(client, "fb_user", "UserPass123")
+                self.assertEqual(client.get("/api/admin/feedback").status_code, 403)
+
+                # Сохранение нового отзыва от мобильного клиента
+                r_save = client.post(
+                    "/api/feedback",
+                    json={"message_id": a_msg["id"], "rating": "up", "lang": "ru"},
+                    headers={
+                        "Origin": "http://testserver",
+                        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1",
+                    },
+                )
+                self.assertEqual(r_save.status_code, 200)
+
+                # Админ просматривает отзывы с фильтрами
+                self._login(client, "fb_admin", "AdminPass123")
+                r_all = client.get("/api/admin/feedback?limit=10&offset=0")
+                self.assertEqual(r_all.status_code, 200)
+                self.assertEqual(r_all.headers.get("cache-control"), "no-store")
+                data = r_all.json()
+                self.assertEqual(data["total"], 2)
+                newest = data["items"][0]
+                oldest = data["items"][1]
+
+                self.assertEqual(newest["rating"], "up")
+                self.assertEqual(newest["lang"], "ru")
+                self.assertEqual(newest["device_type"], "mobile")
+                self.assertEqual(newest["os"], "iOS")
+                self.assertEqual(newest["browser"], "Safari")
+                self.assertTrue(newest["web_search_used"])
+                self.assertEqual(newest["response_time_ms"], 412)
+                self.assertEqual(newest["reasoning_mode"], "thinking_high")
+                self.assertEqual(newest["thinking_level"], "high")
+                self.assertTrue(newest["router_used"])
+                self.assertTrue(newest["memory_used"])
+                self.assertTrue(newest["is_regenerated"])
+                self.assertEqual(
+                    newest["response_chars"],
+                    len("Quantum spin is intrinsic angular momentum."),
+                )
+                self.assertEqual(newest["fallback_or_warning"], "search_unavailable_warning")
+
+                # Строгая анонимность: PII не должны утекать даже из legacy-записей
+                for item in data["items"]:
+                    for forbidden in ("username", "email", "ip", "user_id", "token", "system_prompt"):
+                        self.assertNotIn(forbidden, item)
+                self.assertEqual(oldest["device_type"], "unknown")
+                self.assertIsNone(oldest["lang"])
+                self.assertEqual(oldest["reasoning_mode"], "unknown")
+                self.assertIsNone(oldest["thinking_level"])
+                self.assertIsNone(oldest["router_used"])
+                self.assertIsNone(oldest["memory_used"])
+                self.assertIsNone(oldest["is_regenerated"])
+                self.assertEqual(oldest["response_chars"], len("Old response text"))
+                self.assertIsNone(oldest["fallback_or_warning"])
+
+                # Фильтры rating / device_type / reasoning_mode / q
+                self.assertEqual(client.get("/api/admin/feedback?rating=down").json()["total"], 1)
+                self.assertEqual(client.get("/api/admin/feedback?device_type=mobile").json()["total"], 1)
+                self.assertEqual(
+                    client.get("/api/admin/feedback?reasoning_mode=thinking_high").json()["total"], 1
+                )
+                self.assertEqual(
+                    client.get("/api/admin/feedback?reasoning_mode=unknown").json()["total"], 1
+                )
+                self.assertEqual(client.get("/api/admin/feedback?q=quantum").json()["total"], 1)
+
+    def test_log_buffer_secret_masking_and_monitoring_logs_endpoint(self):
+        import logging
+        from backend.log_buffer import clear_buffered_logs, get_buffered_logs, install_log_buffer, mask_secrets
+
+        handler = install_log_buffer(max_entries=200)
+        clear_buffered_logs()
+        self.assertIn("REDACTED", mask_secrets("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abc.def"))
+        self.assertNotIn("supersecret123", mask_secrets('{"password": "supersecret123", "api_key": "sk-999999"}'))
+        self.assertNotIn("sk-999999", mask_secrets('api_key=sk-999999&token=tok123456'))
+        self.assertNotIn("mycookie=1", mask_secrets("Cookie: mycookie=1; sid=xyz"))
+
+        test_logger = logging.getLogger("ilkor.test_buf")
+        test_logger.info("info should be ignored")
+        test_logger.warning("warn with Bearer abcdef123456 and password=TopSecretValue")
+        test_logger.error("error occurred api_key=sk-secretvalue")
+
+        entries, total = get_buffered_logs(level="ALL", limit=50)
+        self.assertEqual(total, 2)
+        self.assertEqual(entries[0]["level"], "ERROR")
+        self.assertNotIn("sk-secretvalue", entries[0]["message"])
+        self.assertNotIn("abcdef123456", entries[1]["message"])
+        self.assertNotIn("TopSecretValue", entries[1]["message"])
+
+        # Проверяем лимит кольцевого буфера (200)
+        for i in range(215):
+            test_logger.warning("overflow item %d", i)
+        _, total_after = get_buffered_logs(level="ALL", limit=200)
+        self.assertEqual(total_after, 200)
+
+        create_user("mon_log_admin", hash_password("AdminPass123"), self.db_path)
+        create_user("mon_log_user", hash_password("UserPass123"), self.db_path)
+        with TestClient(app_module.app) as client:
+            app_module.app.state.db_path = self.db_path
+            app_module.app.state.rate_limit_buckets = {}
+            app_module.app.state.rate_limit_hits = None
+
+            self.assertEqual(client.get("/api/admin/monitoring/logs").status_code, 401)
+            self._login(client, "mon_log_user", "UserPass123")
+            self.assertEqual(client.get("/api/admin/monitoring/logs").status_code, 403)
+
+            self._login(client, "mon_log_admin", "AdminPass123")
+            # Спровоцируем 429 на /api/admin/analytics (лимит 30/мин)
+            for _ in range(31):
+                r_rl = client.get("/api/admin/analytics?days=7")
+                if r_rl.status_code == 429:
+                    break
+
+            res = client.get("/api/admin/monitoring/logs?level=ERROR&limit=20")
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.headers.get("cache-control"), "no-store")
+            body = res.json()
+            self.assertEqual(body["total_buffered"], 200)
+            self.assertTrue(all(e["level"] in {"ERROR", "CRITICAL"} for e in body["logs"]))
+            rl = body["rate_limits"]
+            self.assertGreaterEqual(rl["total_429"], 1)
+            self.assertTrue(rl["top_clients"])
+            # Нет сырого IP в ответе
+            self.assertNotIn("testclient", str(rl))
+            self.assertNotIn("127.0.0.1", str(rl))
+
+        clear_buffered_logs()
+        _ = handler
+
+    def test_feedback_and_logs_i18n_keys_parity(self):
+        repo_root = Path(__file__).resolve().parent.parent
+        i18n_text = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
+        for key in (
+            "admin_page.nav_feedback",
+            "admin_page.monitoring.logs_title",
+            "admin_page.monitoring.rl_total_429",
+            "admin_page.monitoring.rl_active_buckets",
+            "admin_page.monitoring.rl_by_bucket",
+            "admin_page.monitoring.rl_top_clients",
+            "admin_page.feedback.rating_all",
+            "admin_page.feedback.rating_up",
+            "admin_page.feedback.rating_down",
+            "admin_page.feedback.device_desktop",
+            "admin_page.feedback.device_mobile",
+            "admin_page.feedback.device_tablet",
+            "admin_page.feedback.prompt_label",
+            "admin_page.feedback.response_label",
+            "admin_page.feedback.reasoning_all",
+            "admin_page.feedback.reasoning_thinking_high",
+            "admin_page.feedback.reasoning_instant",
+            "admin_page.feedback.reasoning_fast",
+            "admin_page.feedback.meta_thinking_level",
+            "admin_page.feedback.meta_router",
+            "admin_page.feedback.meta_memory",
+            "admin_page.feedback.meta_regenerated",
+            "admin_page.feedback.meta_response_chars",
+            "admin_page.feedback.meta_fallback",
+        ):
+            self.assertEqual(i18n_text.count(f'"{key}"'), 3, key)
+
 
 if __name__ == "__main__":
     unittest.main()

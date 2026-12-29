@@ -5,6 +5,7 @@ from __future__ import annotations
 from backend.db.analytics import (
     get_admin_analytics,
     get_all_security_events,
+    list_feedback_entries,
     summarize_feedback_dataset,
 )
 from backend.db.audit import (
@@ -121,6 +122,7 @@ __all__ = [
     "get_admin_analytics",
     "get_admin_logs",
     "get_all_security_events",
+    "list_feedback_entries",
     "log_admin_action",
     "summarize_feedback_dataset",
     # users & sessions & admin

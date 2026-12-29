@@ -32,6 +32,7 @@ from backend.database import (
     get_portal_settings,
     get_user_by_id,
     get_user_with_stats,
+    list_feedback_entries,
     list_promo_codes,
     list_users_with_stats,
     log_admin_action,
@@ -44,8 +45,9 @@ from backend.database import (
     update_user_password_hash,
     update_user_role,
 )
+from backend.log_buffer import get_buffered_logs
 from backend.ollama_client import check_ollama_status
-from backend.rate_limit import enforce_rate_limit, get_client_ip
+from backend.rate_limit import enforce_rate_limit, get_client_ip, get_rate_limit_stats
 from backend.routes.auth import _ADMIN_ERROR_MESSAGES
 from backend.system_monitor import (
     collect_gpu_metrics,
@@ -258,6 +260,52 @@ async def admin_overview(
     }
 
 
+@router.get("/admin/feedback")
+async def admin_list_feedback(
+    request: Request,
+    response: Response,
+    rating: Literal["all", "up", "down"] = Query(default="all"),
+    model: str | None = Query(default=None),
+    device_type: Literal["all", "desktop", "mobile", "tablet", "unknown"] = Query(default="all"),
+    reasoning_mode: Literal[
+        "all",
+        "thinking_high",
+        "thinking_medium",
+        "thinking_low",
+        "thinking",
+        "instant",
+        "fast",
+        "standard",
+        "unknown",
+    ] = Query(default="all"),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    admin: dict = Depends(require_admin),
+) -> dict:
+    """Возвращает анонимный список отзывов (👍/👎) с фильтрами и пагинацией (только для админа)."""
+    enforce_rate_limit(
+        request,
+        "admin_feedback",
+        f"admin:{admin['id']}",
+        max_requests=60,
+        window_seconds=60.0,
+        message="Too many feedback list requests. Please try again in a minute.",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return await asyncio.to_thread(
+        list_feedback_entries,
+        None,
+        rating=rating,
+        model=model,
+        device_type=device_type,
+        reasoning_mode=reasoning_mode,
+        search=q,
+        limit=limit,
+        offset=offset,
+    )
+
+
 @router.get("/admin/feedback/export")
 async def admin_export_feedback(
     request: Request,
@@ -349,6 +397,33 @@ async def admin_monitoring(
             "max_concurrent_memory_extract": int(config.MAX_CONCURRENT_MEMORY_EXTRACT),
             "feedback_dataset": feedback_meta,
         },
+    }
+
+
+@router.get("/admin/monitoring/logs")
+async def admin_monitoring_logs(
+    request: Request,
+    response: Response,
+    level: Literal["ALL", "WARNING", "ERROR"] = Query(default="ALL"),
+    limit: int = Query(default=100, ge=1, le=200),
+    admin: dict = Depends(require_admin),
+) -> dict:
+    """Возвращает буфер последних WARNING/ERROR логов (с маскировкой секретов) и сводку rate-limit (429)."""
+    enforce_rate_limit(
+        request,
+        "admin_monitoring",
+        f"admin:{admin['id']}",
+        max_requests=60,
+        window_seconds=60.0,
+        message="Too many monitoring requests. Please try again in a minute.",
+        error_code="monitoring_rate_limited",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    logs, total_buffered = get_buffered_logs(level=level, limit=limit)
+    return {
+        "logs": logs,
+        "total_buffered": total_buffered,
+        "rate_limits": get_rate_limit_stats(request.app),
     }
 
 

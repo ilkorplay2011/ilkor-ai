@@ -22,13 +22,14 @@ import config
 from backend.auth import auth_http_error, get_session_user_raw
 from backend.database import close_pg_pools, get_shared_chat_by_share_id, has_any_users, init_db, init_pg_pool
 from backend.pptx_builder import build_pdf_bytes, build_pptx_bytes, safe_pdf_filename, safe_pptx_filename
+from backend.log_buffer import install_log_buffer
 from backend.rate_limit import enforce_rate_limit, get_client_ip, is_trusted_proxy
 from backend.routes import admin, auth, chat, chats, export, extensions, files_feedback, folders, memory, security, studios, system_tts
 from config import SERVER_HOST, SERVER_PORT, SESSION_COOKIE_NAME, get_db_target
 
 
 def _configure_logging() -> None:
-    """Настраивает видимое логирование портала (включая веб-поиск и роутер) в консоль."""
+    """Настраивает видимое логирование портала (включая веб-поиск и роутер) в консоль и кольцевой буфер."""
     ilkor_logger = logging.getLogger("ilkor")
     ilkor_logger.setLevel(logging.INFO)
     if not ilkor_logger.handlers:
@@ -39,6 +40,7 @@ def _configure_logging() -> None:
         )
         ilkor_logger.addHandler(handler)
     ilkor_logger.propagate = False
+    install_log_buffer()
 
 
 _configure_logging()

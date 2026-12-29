@@ -87,6 +87,13 @@
           <span data-i18n="admin_page.nav_promos">Promos & Limits</span>
         </button>
 
+        <button type="button" class="admin-nav-btn" data-admin-section="feedback" role="tab" aria-selected="false">
+          <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+          </svg>
+          <span data-i18n="admin_page.nav_feedback">Feedback</span>
+        </button>
+
         <button type="button" class="admin-nav-btn" data-admin-section="logs" role="tab" aria-selected="false">
           <svg class="admin-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
@@ -343,6 +350,107 @@
             <div class="admin-field">
               <span data-i18n="admin_page.monitoring.installed_models">Installed Ollama Models</span>
               <div id="ap-mon-installed-models" class="admin-engine-grid"></div>
+            </div>
+          </div>
+
+          <!-- Logs & Rate Limits (429) -->
+          <div class="admin-card">
+            <div class="admin-card-head">
+              <h2 class="admin-card-title" data-i18n="admin_page.monitoring.logs_title">Logs & Rate Limits (429)</h2>
+              <div class="admin-toolbar-inline">
+                <select id="ap-mon-log-level" class="admin-select admin-select-sm" aria-label="Log level filter" data-i18n-aria-label="admin_page.monitoring.logs_level_aria">
+                  <option value="ALL" data-i18n="admin_page.monitoring.logs_level_all">ALL</option>
+                  <option value="WARNING">WARNING</option>
+                  <option value="ERROR">ERROR</option>
+                </select>
+                <button id="ap-mon-logs-refresh-btn" type="button" class="admin-btn admin-btn-secondary admin-btn-sm" data-i18n="admin_page.monitoring.refresh_now">Refresh Now</button>
+              </div>
+            </div>
+
+            <div class="admin-rl-summary">
+              <div class="admin-stat-mini">
+                <span class="admin-kpi-label" data-i18n="admin_page.monitoring.rl_total_429">Total 429 Hits</span>
+                <strong id="ap-mon-rl-total">0</strong>
+              </div>
+              <div class="admin-stat-mini">
+                <span class="admin-kpi-label" data-i18n="admin_page.monitoring.rl_active_buckets">Active Rate Keys</span>
+                <strong id="ap-mon-rl-buckets">0</strong>
+              </div>
+              <div class="admin-stat-mini admin-stat-mini-wide">
+                <span class="admin-kpi-label" data-i18n="admin_page.monitoring.rl_by_bucket">By Route / Bucket</span>
+                <div id="ap-mon-rl-breakdown" class="admin-rl-chips">—</div>
+              </div>
+              <div class="admin-stat-mini admin-stat-mini-wide">
+                <span class="admin-kpi-label" data-i18n="admin_page.monitoring.rl_top_clients">Top Anonymized Clients</span>
+                <div id="ap-mon-rl-clients" class="admin-rl-chips">—</div>
+              </div>
+            </div>
+
+            <div class="admin-table-wrap admin-logs-buffer-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="admin_page.monitoring.logs_col_time">Time</th>
+                    <th data-i18n="admin_page.monitoring.logs_col_level">Level</th>
+                    <th data-i18n="admin_page.monitoring.logs_col_logger">Logger</th>
+                    <th data-i18n="admin_page.monitoring.logs_col_message">Message</th>
+                  </tr>
+                </thead>
+                <tbody id="ap-mon-logs-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 1C: ANONYMOUS FEEDBACK VIEWER -->
+        <section id="section-feedback" class="admin-section hidden" data-section="feedback">
+          <div class="admin-card">
+            <div class="admin-toolbar">
+              <select id="ap-fb-rating" class="admin-select" aria-label="Rating filter" data-i18n-aria-label="admin_page.feedback.filter_rating_aria">
+                <option value="all" data-i18n="admin_page.feedback.rating_all">All ratings</option>
+                <option value="up" data-i18n="admin_page.feedback.rating_up">Positive</option>
+                <option value="down" data-i18n="admin_page.feedback.rating_down">Negative</option>
+              </select>
+              <select id="ap-fb-model" class="admin-select" aria-label="Model filter" data-i18n-aria-label="admin_page.feedback.filter_model_aria">
+                <option value="all" data-i18n="admin_page.feedback.model_all">All models</option>
+              </select>
+              <select id="ap-fb-device" class="admin-select" aria-label="Device filter" data-i18n-aria-label="admin_page.feedback.filter_device_aria">
+                <option value="all" data-i18n="admin_page.feedback.device_all">All devices</option>
+                <option value="desktop" data-i18n="admin_page.feedback.device_desktop">Desktop</option>
+                <option value="mobile" data-i18n="admin_page.feedback.device_mobile">Mobile</option>
+                <option value="tablet" data-i18n="admin_page.feedback.device_tablet">Tablet</option>
+                <option value="unknown" data-i18n="admin_page.feedback.device_unknown">Unknown</option>
+              </select>
+              <select id="ap-fb-reasoning" class="admin-select" aria-label="Reasoning mode filter" data-i18n-aria-label="admin_page.feedback.filter_reasoning_aria">
+                <option value="all" data-i18n="admin_page.feedback.reasoning_all">All reasoning modes</option>
+                <option value="thinking_high" data-i18n="admin_page.feedback.reasoning_thinking_high">Thinking (High)</option>
+                <option value="thinking_medium" data-i18n="admin_page.feedback.reasoning_thinking_medium">Thinking (Medium)</option>
+                <option value="thinking_low" data-i18n="admin_page.feedback.reasoning_thinking_low">Thinking (Low)</option>
+                <option value="thinking" data-i18n="admin_page.feedback.reasoning_thinking">Thinking</option>
+                <option value="instant" data-i18n="admin_page.feedback.reasoning_instant">Instant</option>
+                <option value="fast" data-i18n="admin_page.feedback.reasoning_fast">Fast</option>
+                <option value="standard" data-i18n="admin_page.feedback.reasoning_standard">Standard</option>
+                <option value="unknown" data-i18n="admin_page.feedback.reasoning_unknown">Unknown</option>
+              </select>
+              <input
+                id="ap-fb-search"
+                type="search"
+                class="admin-input admin-search-input"
+                placeholder="Search prompt or response..."
+                data-i18n-placeholder="admin_page.feedback.search_placeholder"
+              />
+              <button id="ap-fb-refresh-btn" type="button" class="admin-btn admin-btn-secondary admin-btn-sm" data-i18n="admin_page.monitoring.refresh_now">Refresh Now</button>
+              <span id="ap-fb-total-badge" class="admin-muted-badge">0</span>
+            </div>
+
+            <div id="ap-fb-truncated-note" class="admin-empty-hint hidden" data-i18n="admin_page.feedback.truncated_note">Dataset read truncated by safety limit.</div>
+
+            <div id="ap-fb-list" class="admin-fb-list"></div>
+
+            <div class="admin-pagination">
+              <button id="ap-fb-prev" type="button" class="admin-btn admin-btn-secondary admin-btn-sm" data-i18n="admin_page.prev_page">Previous</button>
+              <span id="ap-fb-page-info" class="admin-page-info">1 / 1</span>
+              <button id="ap-fb-next" type="button" class="admin-btn admin-btn-secondary admin-btn-sm" data-i18n="admin_page.next_page">Next</button>
             </div>
           </div>
         </section>

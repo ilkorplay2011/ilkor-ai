@@ -69,6 +69,66 @@ class FeedbackRequest(BaseModel):
 
     message_id: int
     rating: Literal["up", "down"]
+    lang: str | None = None
+
+
+def _resolve_feedback_lang(payload_lang: str | None, accept_lang: str | None) -> str:
+    """Нормализует язык интерфейса к en / ru / ka / unknown."""
+    for candidate in (payload_lang, accept_lang):
+        raw = str(candidate or "").strip().lower()
+        if not raw:
+            continue
+        primary = raw.split(",")[0].split(";")[0].split("-")[0].strip()
+        if primary in {"en", "ru", "ka"}:
+            return primary
+    return "unknown"
+
+
+def _parse_anonymous_ua(user_agent: str | None) -> dict[str, str]:
+    """Извлекает анонимные device_type, os и browser из User-Agent без сохранения сырой строки."""
+    ua = str(user_agent or "").strip()
+    if not ua:
+        return {"device_type": "unknown", "os": "unknown", "browser": "unknown"}
+    low = ua.lower()
+
+    if any(tok in low for tok in ("ipad", "tablet", "silk/", "playbook")) or (
+        "android" in low and "mobile" not in low
+    ):
+        device_type = "tablet"
+    elif any(tok in low for tok in ("iphone", "ipod", "android", "mobile", "windows phone")):
+        device_type = "mobile"
+    else:
+        device_type = "desktop"
+
+    if "windows" in low:
+        os_name = "Windows"
+    elif "android" in low:
+        os_name = "Android"
+    elif any(tok in low for tok in ("iphone", "ipad", "ipod")):
+        os_name = "iOS"
+    elif "mac os x" in low or "macintosh" in low:
+        os_name = "macOS"
+    elif "linux" in low:
+        os_name = "Linux"
+    else:
+        os_name = "unknown"
+
+    if "yabrowser" in low:
+        browser = "Yandex"
+    elif "edg/" in low or "edge/" in low:
+        browser = "Edge"
+    elif "opr/" in low or "opera" in low:
+        browser = "Opera"
+    elif "firefox/" in low or "fxios" in low:
+        browser = "Firefox"
+    elif "chrome/" in low or "crios" in low or "chromium" in low:
+        browser = "Chrome"
+    elif "safari/" in low:
+        browser = "Safari"
+    else:
+        browser = "unknown"
+
+    return {"device_type": device_type, "os": os_name, "browser": browser}
 
 
 def _append_anonymized_feedback(path: Path, record: dict) -> None:
@@ -173,15 +233,36 @@ async def save_feedback(
         from config import resolve_model_id
 
         model_id = resolve_model_id(model_meta.get("model"))
+        now_iso = datetime.now(timezone.utc).isoformat()
+        ua_meta = _parse_anonymous_ua(request.headers.get("user-agent"))
+        lang_val = _resolve_feedback_lang(
+            payload.lang, request.headers.get("accept-language")
+        )
 
-        # Строго обезличенная запись без user_id, username, chat_id и system_prompt
+        response_text = pair.get("response") or ""
+        # Строго обезличенная запись без user_id, username, email, IP, chat_id, User-Agent и system_prompt
         anonymized_record = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": now_iso,
+            "created_at": now_iso,
             "rating": payload.rating,
             "score": 1 if payload.rating == "up" else -1,
             "model": model_id,
             "prompt": pair.get("prompt") or "",
-            "response": pair.get("response") or "",
+            "response": response_text,
+            "response_chars": len(response_text),
+            "lang": lang_val,
+            "device_type": ua_meta["device_type"],
+            "os": ua_meta["os"],
+            "browser": ua_meta["browser"],
+            "web_search_used": bool(pair.get("web_search_used", False)),
+            "has_attachments": bool(pair.get("has_attachments", False)),
+            "response_time_ms": pair.get("response_time_ms"),
+            "reasoning_mode": pair.get("reasoning_mode") or "unknown",
+            "thinking_level": pair.get("thinking_level"),
+            "router_used": pair.get("router_used"),
+            "memory_used": pair.get("memory_used"),
+            "is_regenerated": pair.get("is_regenerated"),
+            "fallback_or_warning": pair.get("fallback_or_warning"),
         }
         feedback_path = get_feedback_path()
         await asyncio.to_thread(_append_anonymized_feedback, feedback_path, anonymized_record)

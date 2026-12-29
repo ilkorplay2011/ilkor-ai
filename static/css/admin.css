@@ -1115,3 +1115,257 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================================
+ * LOGS BUFFER & RATE-LIMIT (429) SUMMARY
+ * ============================================================================ */
+.admin-toolbar-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-select-sm {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 0.78rem;
+}
+
+.admin-rl-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.admin-stat-mini-wide {
+  grid-column: span 1;
+}
+
+.admin-rl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.admin-rl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.72rem;
+}
+
+.admin-logs-buffer-wrap {
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.admin-log-level-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  border: 1px solid var(--border-color);
+}
+
+.admin-log-level-warning {
+  background: var(--search-warning-bg);
+  color: var(--search-warning-text);
+  border-color: var(--search-warning-border);
+}
+
+.admin-log-level-error {
+  background: var(--danger-soft);
+  color: var(--text-error);
+  border-color: var(--engine-offline-border);
+}
+
+.admin-log-msg-cell {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--text-primary);
+  max-width: 580px;
+}
+
+/* ============================================================================
+ * ANONYMOUS FEEDBACK VIEWER
+ * ============================================================================ */
+.admin-fb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-fb-card {
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--bg-panel);
+  overflow: hidden;
+}
+
+.admin-fb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+  flex-wrap: wrap;
+}
+
+.admin-fb-head:hover {
+  background: var(--bg-hover);
+}
+
+.admin-fb-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-fb-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  border: 1px solid var(--border-color);
+}
+
+.admin-fb-rating.is-up {
+  background: var(--thumb-up-bg);
+  color: var(--thumb-up-active);
+  border-color: var(--engine-online-border);
+}
+
+.admin-fb-rating.is-down {
+  background: var(--danger-soft);
+  color: var(--thumb-down-active);
+  border-color: var(--engine-offline-border);
+}
+
+.admin-fb-preview {
+  padding: 0 14px 12px;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-fb-details {
+  border-top: 1px solid var(--border-color);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--bg-card);
+}
+
+.admin-fb-details.hidden {
+  display: none;
+}
+
+.admin-fb-block-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.admin-fb-pre {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.admin-fb-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+}
+
+.admin-fb-reasoning-chip {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  border-color: var(--border-color);
+  font-weight: 600;
+}
+
+.admin-fb-tech-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.admin-fb-tech-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-panel);
+}
+
+.admin-fb-tech-label {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.admin-fb-tech-value {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  font-family: "JetBrains Mono", monospace;
+}
+
+@media (max-width: 960px) {
+  .admin-rl-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .admin-rl-summary {
+    grid-template-columns: 1fr;
+  }
+}

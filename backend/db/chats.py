@@ -1575,7 +1575,7 @@ def get_message_for_feedback(
     try:
         row = conn.execute(
             """
-            SELECT m.id, m.chat_id, m.content, m.model_meta, m.system_prompt, m.feedback
+            SELECT m.id, m.chat_id, m.content, m.model_meta, m.system_prompt, m.feedback, m.sources, m.variants
             FROM messages m
             JOIN chats c ON c.id = m.chat_id
             WHERE m.id = ? AND c.user_id = ? AND m.role = 'assistant';
@@ -1596,14 +1596,89 @@ def get_message_for_feedback(
             (row["chat_id"], message_id),
         ).fetchone()
 
+        model_meta = _deserialize_json(row["model_meta"], {}) or {}
+        sources_list = _deserialize_json(row["sources"], []) or []
+        variants_list = _deserialize_json(row["variants"], []) or []
+        prev_attachments = (
+            _deserialize_json(prev_user["attachments"], []) or [] if prev_user else []
+        )
+        raw_rt = model_meta.get("response_time_ms")
+        if raw_rt is None:
+            raw_rt = model_meta.get("duration_ms")
+        if raw_rt is None:
+            raw_rt = model_meta.get("total_duration_ms")
+        response_time_ms: int | None = None
+        if isinstance(raw_rt, (int, float)) and raw_rt >= 0:
+            response_time_ms = int(round(raw_rt))
+
+        raw_t_level = model_meta.get("effective_thinking_level") or model_meta.get("thinking_level")
+        t_enabled = model_meta.get("thinking_enabled")
+        if isinstance(raw_t_level, str) and raw_t_level.strip().lower() in {"high", "medium", "low", "auto", "off"}:
+            thinking_level: str | None = raw_t_level.strip().lower()
+        elif t_enabled is False:
+            thinking_level = "off"
+        else:
+            thinking_level = None
+
+        raw_rm = str(model_meta.get("reasoning_mode") or "").strip().lower()
+        valid_rm = {"thinking_high", "thinking_medium", "thinking_low", "thinking", "instant", "fast", "standard", "unknown"}
+        if raw_rm in valid_rm:
+            reasoning_mode = raw_rm
+        elif t_enabled is True:
+            reasoning_mode = (
+                f"thinking_{thinking_level}"
+                if thinking_level in {"low", "medium", "high"}
+                else "thinking"
+            )
+        elif t_enabled is False:
+            m_id = str(model_meta.get("model") or "").strip().lower()
+            if "flash-lite" in m_id:
+                reasoning_mode = "instant"
+            elif m_id == "ilkor-flash" or m_id == "ilkor-ai-flash":
+                reasoning_mode = "fast"
+            else:
+                reasoning_mode = "standard"
+        else:
+            reasoning_mode = "unknown"
+
+        if "router_used" in model_meta and model_meta.get("router_used") is not None:
+            router_used: bool | None = bool(model_meta.get("router_used"))
+        elif model_meta.get("mode") in {"auto", "manual"}:
+            router_used = model_meta.get("mode") == "auto"
+        else:
+            router_used = None
+
+        memory_used: bool | None = (
+            bool(model_meta.get("memory_used"))
+            if "memory_used" in model_meta and model_meta.get("memory_used") is not None
+            else None
+        )
+        is_regenerated = bool(model_meta.get("is_regenerated")) or len(variants_list) > 1
+
+        raw_fb_code = str(model_meta.get("fallback_or_warning") or "").strip().lower()
+        fallback_or_warning = (
+            raw_fb_code
+            if raw_fb_code and re.match(r"^[a-z0-9_]{1,48}$", raw_fb_code)
+            else None
+        )
+
         return {
             "id": int(row["id"]),
             "chat_id": row["chat_id"],
-            "model_meta": _deserialize_json(row["model_meta"], {}) or {},
+            "model_meta": model_meta,
             "system_prompt": row["system_prompt"] or "",
             "response": row["content"] or "",
             "prompt": (prev_user["content"] if prev_user else "") or "",
             "feedback": row["feedback"],
+            "web_search_used": bool(sources_list),
+            "has_attachments": bool(prev_attachments),
+            "response_time_ms": response_time_ms,
+            "reasoning_mode": reasoning_mode,
+            "thinking_level": thinking_level,
+            "router_used": router_used,
+            "memory_used": memory_used,
+            "is_regenerated": is_regenerated,
+            "fallback_or_warning": fallback_or_warning,
         }
     finally:
         conn.close()

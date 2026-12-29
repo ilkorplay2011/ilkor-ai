@@ -7,7 +7,7 @@
   "use strict";
 
   const VALID_THEMES = new Set(["cream", "light", "dark", "midnight", "emerald", "nordic", "amethyst"]);
-  const VALID_SECTIONS = new Set(["overview", "monitoring", "users", "promos", "logs"]);
+  const VALID_SECTIONS = new Set(["overview", "monitoring", "feedback", "users", "promos", "logs"]);
   const PAGE_SIZE = 25;
   const LIVE_POLL_MS = 5000;
   const MONITORING_POLL_MS = 4000;
@@ -28,6 +28,8 @@
     logsTab: "audit",
     usersOffset: 0,
     usersTotal: 0,
+    fbOffset: 0,
+    fbTotal: 0,
     auditOffset: 0,
     auditTotal: 0,
     secOffset: 0,
@@ -262,6 +264,7 @@
     const keyMap = {
       overview: "admin_page.nav_overview",
       monitoring: "admin_page.nav_monitoring",
+      feedback: "admin_page.nav_feedback",
       users: "admin_page.nav_users",
       promos: "admin_page.nav_promos",
       logs: "admin_page.nav_logs",
@@ -303,6 +306,9 @@
       loadOverviewAndAnalytics();
     } else if (sectionName === "monitoring") {
       loadMonitoring();
+      loadMonitoringLogs();
+    } else if (sectionName === "feedback") {
+      loadFeedbackList();
     } else if (sectionName === "users") {
       loadUsers();
     } else if (sectionName === "promos") {
@@ -598,6 +604,317 @@
       showToast((err && err.message) || tr("admin_page.monitoring.unload_err"), true);
     } finally {
       if (btnEl) btnEl.disabled = false;
+    }
+  }
+
+  function renderRateLimitChips(container, items, labelKey) {
+    if (!container) return;
+    clearNode(container);
+    if (!Array.isArray(items) || items.length === 0) {
+      container.textContent = tr("admin_page.monitoring.rl_none");
+      return;
+    }
+    items.forEach((it) => {
+      const chip = document.createElement("span");
+      chip.className = "admin-rl-chip";
+      chip.textContent = `${it[labelKey]}: ${it.count}`;
+      container.appendChild(chip);
+    });
+  }
+
+  function renderMonitoringLogs(data) {
+    const rl = (data && data.rate_limits) || {};
+    if ($("ap-mon-rl-total")) $("ap-mon-rl-total").textContent = String(rl.total_429 ?? 0);
+    if ($("ap-mon-rl-buckets")) $("ap-mon-rl-buckets").textContent = String(rl.active_buckets ?? 0);
+    renderRateLimitChips($("ap-mon-rl-breakdown"), rl.by_bucket, "bucket");
+    renderRateLimitChips($("ap-mon-rl-clients"), rl.top_clients, "client_hash");
+
+    const tbody = $("ap-mon-logs-tbody");
+    if (!tbody) return;
+    clearNode(tbody);
+    const logs = Array.isArray(data && data.logs) ? data.logs : [];
+    if (logs.length === 0) {
+      const trEl = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 4;
+      td.className = "admin-empty-hint";
+      td.textContent = tr("admin_page.monitoring.logs_empty");
+      trEl.appendChild(td);
+      tbody.appendChild(trEl);
+      return;
+    }
+
+    logs.forEach((entry) => {
+      const trEl = document.createElement("tr");
+
+      const tdTime = document.createElement("td");
+      tdTime.textContent = formatDateTime(entry.timestamp);
+
+      const tdLevel = document.createElement("td");
+      const badge = document.createElement("span");
+      const lvl = String(entry.level || "WARNING").toUpperCase();
+      badge.className = `admin-log-level-badge ${
+        lvl === "ERROR" || lvl === "CRITICAL" ? "admin-log-level-error" : "admin-log-level-warning"
+      }`;
+      badge.textContent = lvl;
+      tdLevel.appendChild(badge);
+
+      const tdLogger = document.createElement("td");
+      tdLogger.textContent = String(entry.logger || "—");
+
+      const tdMsg = document.createElement("td");
+      tdMsg.className = "admin-log-msg-cell";
+      tdMsg.textContent = String(entry.message || "");
+
+      trEl.appendChild(tdTime);
+      trEl.appendChild(tdLevel);
+      trEl.appendChild(tdLogger);
+      trEl.appendChild(tdMsg);
+      tbody.appendChild(trEl);
+    });
+  }
+
+  async function loadMonitoringLogs({ silent = false } = {}) {
+    try {
+      const level = $("ap-mon-log-level") ? $("ap-mon-log-level").value : "ALL";
+      const params = new URLSearchParams({ level, limit: "100" });
+      const data = await apiJson(`/api/admin/monitoring/logs?${params.toString()}`);
+      renderMonitoringLogs(data);
+    } catch (err) {
+      if (!silent) {
+        showToast((err && err.message) || tr("admin_page.load_err"), true);
+      }
+    }
+  }
+
+  /* ========================================================================
+   * ВКЛАДКА: АНОНИМНЫЕ ОТЗЫВЫ (/api/admin/feedback)
+   * ======================================================================== */
+  function syncFeedbackModelFilter(models) {
+    const sel = $("ap-fb-model");
+    if (!sel || !Array.isArray(models)) return;
+    const prev = sel.value || "all";
+    clearNode(sel);
+    const allOpt = document.createElement("option");
+    allOpt.value = "all";
+    allOpt.textContent = tr("admin_page.feedback.model_all");
+    sel.appendChild(allOpt);
+    models.forEach((m) => {
+      const opt = document.createElement("option");
+      opt.value = m;
+      opt.textContent = m;
+      sel.appendChild(opt);
+    });
+    sel.value = models.includes(prev) ? prev : "all";
+  }
+
+  function renderFeedbackList(data) {
+    const listEl = $("ap-fb-list");
+    if (!listEl) return;
+    clearNode(listEl);
+
+    const items = Array.isArray(data && data.items) ? data.items : [];
+    state.fbTotal = Number((data && data.total) || 0);
+    if ($("ap-fb-total-badge")) $("ap-fb-total-badge").textContent = String(state.fbTotal);
+    if ($("ap-fb-truncated-note")) {
+      $("ap-fb-truncated-note").classList.toggle("hidden", !(data && data.truncated));
+    }
+    syncFeedbackModelFilter((data && data.models) || []);
+
+    const page = Math.floor(state.fbOffset / PAGE_SIZE) + 1;
+    const totalPages = Math.max(1, Math.ceil(state.fbTotal / PAGE_SIZE));
+    if ($("ap-fb-page-info")) $("ap-fb-page-info").textContent = `${page} / ${totalPages}`;
+    if ($("ap-fb-prev")) $("ap-fb-prev").disabled = state.fbOffset <= 0;
+    if ($("ap-fb-next")) $("ap-fb-next").disabled = state.fbOffset + PAGE_SIZE >= state.fbTotal;
+
+    if (items.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "admin-empty-hint";
+      empty.textContent = tr("admin_page.feedback.empty");
+      listEl.appendChild(empty);
+      return;
+    }
+
+    items.forEach((item) => {
+      const card = document.createElement("div");
+      card.className = "admin-fb-card";
+
+      const head = document.createElement("div");
+      head.className = "admin-fb-head";
+
+      const left = document.createElement("div");
+      left.className = "admin-fb-meta";
+
+      const rBadge = document.createElement("span");
+      const isUp = item.rating === "up";
+      rBadge.className = `admin-fb-rating ${isUp ? "is-up" : "is-down"}`;
+      rBadge.appendChild(createThumbSvg(isUp ? "up" : "down"));
+      const rTxt = document.createElement("span");
+      rTxt.textContent = isUp
+        ? tr("admin_page.feedback.rating_up")
+        : tr("admin_page.feedback.rating_down");
+      rBadge.appendChild(rTxt);
+      left.appendChild(rBadge);
+
+      const mChip = document.createElement("span");
+      mChip.className = "admin-fb-chip";
+      mChip.textContent = item.model || tr("admin_page.feedback.unknown");
+      left.appendChild(mChip);
+
+      const rmKey = `admin_page.feedback.reasoning_${item.reasoning_mode || "unknown"}`;
+      const rmChip = document.createElement("span");
+      rmChip.className = "admin-fb-chip admin-fb-reasoning-chip";
+      rmChip.textContent = tr(rmKey);
+      left.appendChild(rmChip);
+
+      const devParts = [
+        item.device_type || "unknown",
+        item.os || "—",
+        item.browser || "—",
+      ];
+      const dChip = document.createElement("span");
+      dChip.className = "admin-fb-chip";
+      dChip.textContent = devParts.join(" · ");
+      left.appendChild(dChip);
+
+      const langChip = document.createElement("span");
+      langChip.className = "admin-fb-chip";
+      langChip.textContent = item.lang ? String(item.lang).toUpperCase() : "—";
+      left.appendChild(langChip);
+
+      if (item.web_search_used === true) {
+        const wChip = document.createElement("span");
+        wChip.className = "admin-fb-chip";
+        wChip.textContent = tr("admin_page.feedback.web_search");
+        left.appendChild(wChip);
+      }
+      if (item.has_attachments === true) {
+        const aChip = document.createElement("span");
+        aChip.className = "admin-fb-chip";
+        aChip.textContent = tr("admin_page.feedback.attachments");
+        left.appendChild(aChip);
+      }
+      if (typeof item.response_time_ms === "number") {
+        const tChip = document.createElement("span");
+        tChip.className = "admin-fb-chip";
+        tChip.textContent = `${item.response_time_ms} ms`;
+        left.appendChild(tChip);
+      }
+
+      const right = document.createElement("span");
+      right.className = "admin-muted-badge";
+      right.textContent = formatDateTime(item.created_at);
+
+      head.appendChild(left);
+      head.appendChild(right);
+
+      const preview = document.createElement("div");
+      preview.className = "admin-fb-preview";
+      const previewText = String(item.prompt || item.response || "").replace(/\s+/g, " ").trim();
+      preview.textContent = previewText ? previewText.slice(0, 180) : "—";
+
+      const details = document.createElement("div");
+      details.className = "admin-fb-details hidden";
+
+      const techGrid = document.createElement("div");
+      techGrid.className = "admin-fb-tech-grid";
+      const addTechItem = (labelKey, valueText) => {
+        const box = document.createElement("div");
+        box.className = "admin-fb-tech-item";
+        const lbl = document.createElement("span");
+        lbl.className = "admin-fb-tech-label";
+        lbl.textContent = tr(labelKey);
+        const val = document.createElement("span");
+        val.className = "admin-fb-tech-value";
+        val.textContent = valueText;
+        box.appendChild(lbl);
+        box.appendChild(val);
+        techGrid.appendChild(box);
+      };
+      addTechItem(
+        "admin_page.feedback.meta_thinking_level",
+        item.thinking_level ? String(item.thinking_level) : "—"
+      );
+      addTechItem(
+        "admin_page.feedback.meta_router",
+        item.router_used === true
+          ? tr("admin_page.feedback.router_auto")
+          : item.router_used === false
+            ? tr("admin_page.feedback.router_manual")
+            : "—"
+      );
+      addTechItem(
+        "admin_page.feedback.meta_memory",
+        item.memory_used === true
+          ? tr("admin_page.feedback.yes")
+          : item.memory_used === false
+            ? tr("admin_page.feedback.no")
+            : "—"
+      );
+      addTechItem(
+        "admin_page.feedback.meta_regenerated",
+        item.is_regenerated === true
+          ? tr("admin_page.feedback.yes")
+          : item.is_regenerated === false
+            ? tr("admin_page.feedback.no")
+            : "—"
+      );
+      addTechItem(
+        "admin_page.feedback.meta_response_chars",
+        typeof item.response_chars === "number" ? String(item.response_chars) : "—"
+      );
+      addTechItem(
+        "admin_page.feedback.meta_fallback",
+        item.fallback_or_warning ? String(item.fallback_or_warning) : "—"
+      );
+      details.appendChild(techGrid);
+
+      const pLabel = document.createElement("div");
+      pLabel.className = "admin-fb-block-label";
+      pLabel.textContent = tr("admin_page.feedback.prompt_label");
+      const pPre = document.createElement("pre");
+      pPre.className = "admin-fb-pre";
+      pPre.textContent = String(item.prompt || "—");
+
+      const rLabel = document.createElement("div");
+      rLabel.className = "admin-fb-block-label";
+      rLabel.textContent = tr("admin_page.feedback.response_label");
+      const rPre = document.createElement("pre");
+      rPre.className = "admin-fb-pre";
+      rPre.textContent = String(item.response || "—");
+
+      details.appendChild(pLabel);
+      details.appendChild(pPre);
+      details.appendChild(rLabel);
+      details.appendChild(rPre);
+
+      head.addEventListener("click", () => {
+        details.classList.toggle("hidden");
+      });
+
+      card.appendChild(head);
+      card.appendChild(preview);
+      card.appendChild(details);
+      listEl.appendChild(card);
+    });
+  }
+
+  async function loadFeedbackList() {
+    try {
+      const params = new URLSearchParams({
+        rating: $("ap-fb-rating") ? $("ap-fb-rating").value : "all",
+        model: $("ap-fb-model") ? $("ap-fb-model").value : "all",
+        device_type: $("ap-fb-device") ? $("ap-fb-device").value : "all",
+        reasoning_mode: $("ap-fb-reasoning") ? $("ap-fb-reasoning").value : "all",
+        limit: String(PAGE_SIZE),
+        offset: String(state.fbOffset),
+      });
+      const q = $("ap-fb-search") ? $("ap-fb-search").value.trim() : "";
+      if (q) params.set("q", q);
+      const data = await apiJson(`/api/admin/feedback?${params.toString()}`);
+      renderFeedbackList(data);
+    } catch (err) {
+      showToast((err && err.message) || tr("admin_page.load_err"), true);
     }
   }
 
@@ -2000,7 +2317,43 @@
       });
     }
     if ($("ap-mon-refresh-btn")) {
-      $("ap-mon-refresh-btn").addEventListener("click", () => loadMonitoring());
+      $("ap-mon-refresh-btn").addEventListener("click", () => {
+        loadMonitoring();
+        loadMonitoringLogs();
+      });
+    }
+    if ($("ap-mon-log-level")) {
+      $("ap-mon-log-level").addEventListener("change", () => loadMonitoringLogs());
+    }
+    if ($("ap-mon-logs-refresh-btn")) {
+      $("ap-mon-logs-refresh-btn").addEventListener("click", () => loadMonitoringLogs());
+    }
+
+    // Feedback filters & pagination
+    const reloadFeedbackFromStart = () => {
+      state.fbOffset = 0;
+      loadFeedbackList();
+    };
+    const debouncedFeedback = debounce(reloadFeedbackFromStart, 250);
+    if ($("ap-fb-rating")) $("ap-fb-rating").addEventListener("change", reloadFeedbackFromStart);
+    if ($("ap-fb-model")) $("ap-fb-model").addEventListener("change", reloadFeedbackFromStart);
+    if ($("ap-fb-device")) $("ap-fb-device").addEventListener("change", reloadFeedbackFromStart);
+    if ($("ap-fb-reasoning")) $("ap-fb-reasoning").addEventListener("change", reloadFeedbackFromStart);
+    if ($("ap-fb-search")) $("ap-fb-search").addEventListener("input", debouncedFeedback);
+    if ($("ap-fb-refresh-btn")) $("ap-fb-refresh-btn").addEventListener("click", () => loadFeedbackList());
+    if ($("ap-fb-prev")) {
+      $("ap-fb-prev").addEventListener("click", () => {
+        state.fbOffset = Math.max(0, state.fbOffset - PAGE_SIZE);
+        loadFeedbackList();
+      });
+    }
+    if ($("ap-fb-next")) {
+      $("ap-fb-next").addEventListener("click", () => {
+        if (state.fbOffset + PAGE_SIZE < state.fbTotal) {
+          state.fbOffset += PAGE_SIZE;
+          loadFeedbackList();
+        }
+      });
     }
 
     // Users filters & pagination

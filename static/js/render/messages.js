@@ -264,7 +264,7 @@ async function submitFeedback(msg, rating, upBtn, downBtn) {
   try {
     await apiJson("/api/feedback", {
       method: "POST",
-      body: JSON.stringify({ message_id: msg.id, rating }),
+      body: JSON.stringify({ message_id: msg.id, rating, lang: currentLang() }),
     });
     msg.feedback = rating;
     upBtn.classList.toggle("active-up", rating === "up");

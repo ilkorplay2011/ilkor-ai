@@ -14,6 +14,7 @@ from backend.db import __all__ as _DB_PUBLIC_ALL
 from backend.db.analytics import (
     get_admin_analytics,
     get_all_security_events,
+    list_feedback_entries,
     summarize_feedback_dataset,
 )
 from backend.db.audit import (
