@@ -51,7 +51,7 @@
   - **Account Sign-Out:** dedicated sign-out button inside the Security tab.
 - **Rate Limiting & Overload Protection:** in-memory sliding-window rate limits (`429`) on registration, login, promo redemption, chat, TTS, file extraction, feedback, exports, and security actions; per-user concurrent SSE stream limit; plus `asyncio.Semaphore` concurrency guards (`MAX_CONCURRENT_OLLAMA`, `MAX_CONCURRENT_MEMORY_EXTRACT`) to protect local Ollama/CPU resources.
 - **Roles, Tiers & Quotas:** `admin` (unlimited access) and `user` roles, `free` and `pro` plans with atomic daily per-model usage tracking (`user_model_daily_usage`, automatic quota refund on pre-token stream failures), and promo code redemption (`promo_codes`, `promo_redemptions`).
-- **Admin Panel:** manage users, roles, daily limits, quota resets, promo codes, view the admin audit log (`admin_logs`, `/api/admin/*`), monitor live server load (`active_generations`, `bg_tasks_count`, polled only while the panel is open), and export `dataset/feedback.jsonl` via `GET /api/admin/feedback/export` (`X-Content-Type-Options: nosniff`, `Cache-Control: no-store`).
+- **Admin & Analytics Panel (`/admin`):** standalone protected page linked from Settings (`admin`-only entry; guests redirect to `/`, non-admins get `403`, served with `Cache-Control: no-store` and `X-Frame-Options: DENY`). Includes Overview & Analytics (7/14/30-day inline SVG charts, all active models breakdown, `feedback.jsonl` summary and export), live Monitoring (host CPU/RAM/Disk, GPU via `nvidia-smi`, Ollama `/api/ps` running models with one-click unload), Users (search/filters/sort/pagination, role/tier/limits/permissions editing, quota reset, session revocation, one-time temporary password reset), Promos/Limits/Portal Settings (global registration toggle and announcement banner), and Audit + Security Event logs.
 - **Command Palette & Keyboard Shortcuts:** press `Ctrl+K` / `⌘K` to open the instant Command Palette (`static/js/command_palette.js`), or use direct layout-independent shortcuts with hover tooltips and macOS (`⌥`) labels: `Alt+N` (New Chat), `Alt+I` (Incognito), `Alt+F` (Search Chats), `Alt+,` (Settings), `Alt+U` (Attach File), `Alt+S` (Slides Studio), `Alt+C` (Chart Studio), and `Alt+M` (Model Picker).
 - **Offline-Ready Frontend Assets:** `marked`, `DOMPurify`, and `highlight.js` (including the syntax-highlighting CSS theme) are vendored locally in `static/vendor/` so Markdown rendering and code highlighting work without depending on `cdn.jsdelivr.net`.
 - **Multilingual UI:** full translation in **English (`en`)**, **Russian (`ru`)**, and **Georgian (`ka`)** via `static/js/i18n.js` with no hardcoded UI text.
@@ -102,6 +102,7 @@ ai_site_protoypey/
 │   ├── ollama_client.py          # Backwards-compatible facade re-exporting backend/ollama/*
 │   ├── pptx_builder.py           # Backwards-compatible facade re-exporting backend/pptx/*
 │   ├── rate_limit.py             # Sliding-window rate limiter (429) & TRUSTED_PROXIES client IP extraction
+│   ├── system_monitor.py         # Host (psutil/stdlib), GPU (nvidia-smi), Ollama /api/ps metrics & model unload
 │   ├── vision.py                 # Image validation and requests to ilkor-vision
 │   ├── web_search.py             # Backwards-compatible facade re-exporting backend/search/*
 │   ├── chat_pipeline/
@@ -127,6 +128,7 @@ ai_site_protoypey/
 │   │   ├── chats.py              # Folders, chats, messages, variants, sharing, search
 │   │   ├── memory.py             # Global user memory CRUD
 │   │   ├── audit.py              # Admin audit log (admin_logs)
+│   │   ├── analytics.py          # Admin analytics aggregations & streaming feedback.jsonl summary
 │   │   └── studios.py            # Server-side studio_projects CRUD and per-user/size limits
 │   ├── search/
 │   │   ├── __init__.py           # Public search package exports
@@ -137,7 +139,7 @@ ai_site_protoypey/
 │   └── routes/
 │       ├── auth.py               # /api/auth/* (status, register, login, logout, me), /api/subscription/*
 │       ├── security.py           # /api/auth/password, /api/auth/sessions*, /api/auth/security-events
-│       ├── admin.py              # /api/admin/* (overview, feedback/export, users, limits, promos, logs)
+│       ├── admin.py              # /api/admin/* (overview, analytics, monitoring/unload, settings/portal, feedback/export, users, promos, logs, security-events)
 │       ├── chat.py               # /api/health, /api/models, /api/chat (SSE)
 │       ├── chats.py              # /api/chats/*, /api/conversations/{id}/share, /api/messages/*, /api/search/presets
 │       ├── export.py             # /api/export/docx
@@ -148,7 +150,8 @@ ai_site_protoypey/
 │       ├── studios.py            # /api/studios/{studio_type}/projects CRUD (slides & charts sync)
 │       └── system_tts.py         # /api/tts (edge-tts -> gTTS fallback + LRU cache)
 ├── static/
-│   ├── index.html                # Main chat UI, auth, settings (incl. Security tab), admin panel
+│   ├── index.html                # Main chat UI, auth, settings (incl. Security tab and /admin link)
+│   ├── admin.html                # Standalone Admin & Analytics Panel (/admin)
 │   ├── charts.html               # Charts Studio (/charts)
 │   ├── slides.html               # Slides Studio (/slides)
 │   ├── 404.html                  # Custom 404 page
@@ -158,7 +161,8 @@ ai_site_protoypey/
 │   │   ├── tokens.css            # Design tokens & 7 themes via CSS variables
 │   │   ├── layout.css            # App shell, sidebar, topbar, model picker
 │   │   ├── chat.css              # Message bubbles, markdown, code blocks, composer
-│   │   ├── modals.css            # Auth, settings dropdown nav, Security tab, admin panel, command palette
+│   │   ├── modals.css            # Auth, settings dropdown nav, Security tab, command palette
+│   │   ├── admin.css             # Standalone /admin dashboard styles (CSS variables only)
 │   │   ├── drawer.css            # Canvas live-preview drawer
 │   │   ├── responsive.css        # Mobile & tablet breakpoints
 │   │   ├── charts.css
@@ -168,7 +172,7 @@ ai_site_protoypey/
 │       ├── state.js              # Constants, state, DOM refs, themes, API helper, toast, Ollama status
 │       ├── auth.js               # Auth modal, settings nav, subscriptions, promos, global memory
 │       ├── security.js           # Security tab: password change, active sessions, security activity log
-│       ├── admin.js              # Compact admin panel: overview, live monitor, feedback.jsonl export, users/promos/logs
+│       ├── admin_page.js         # Standalone /admin panel: overview, monitoring, users, promos, logs
 │       ├── voice.js              # Voice dictation, Voice↔Voice flag, edge-tts / Audio / Web Speech playback
 │       ├── render/               # markdown.js, code.js, messages.js (Pyodide, Canvas, variants, inline edit)
 │       ├── sidebar/              # chats.js, list.js, controls.js (folders, search, model/search picker, sharing)
@@ -189,6 +193,7 @@ ai_site_protoypey/
     ├── test_search.py            # Web search providers, query rewriting, SSRF protection
     ├── test_files_export.py      # File parsing, vision, DOCX/PPTX/PDF export, TTS, static frontend checks
     ├── test_studios.py           # Server-side Slides & Charts project sync CRUD, IDOR, size/count limits
+    ├── test_admin_page.py        # /admin access guards, analytics, monitoring/unload, portal settings, i18n
     └── test_audit_fixes.py       # Regression tests for security, concurrency, proxies, and stream limits
 ```
 
@@ -315,6 +320,7 @@ python app.py
 
 Open **`http://127.0.0.1:8000`** in your browser:
 - Main chat: `http://127.0.0.1:8000/`
+- Admin & Analytics Panel: `http://127.0.0.1:8000/admin` *(admin role required)*
 - Charts Studio: `http://127.0.0.1:8000/charts`
 - Slides Studio: `http://127.0.0.1:8000/slides`
 
@@ -388,7 +394,7 @@ On Windows PowerShell with the project venv:
 .\.venv\Scripts\python.exe -m unittest discover -s tests
 ```
 
-Current suite status: **113 tests passing** across 7 test modules (`test_auth.py`, `test_quotas.py`, `test_chats.py`, `test_search.py`, `test_files_export.py`, `test_studios.py`, `test_audit_fixes.py`), covering authentication, password policy, hashed sessions & logout cleanup, security events, CSRF Origin & `TRUSTED_PROXIES` checks, rate limiting, atomic quotas & promo codes, studio project sync & IDOR protection, PostgreSQL/SQLite query compatibility, web search & SSRF filtering, magic-bytes file validation & `.csv`/`.xlsx`/`.pptx` parsing, vision, `edge-tts` / `gTTS` fallback, public sharing & revocation, message editing & branch truncation, variant carousel persistence (including interrupted regenerations), Pyodide worker contracts, local vendor assets, i18n trilingual symmetry (`en`/`ru`/`ka`), themes, and modular JS loading.
+Current suite status: **127 tests passing** across 8 test modules (`test_auth.py`, `test_quotas.py`, `test_chats.py`, `test_search.py`, `test_files_export.py`, `test_studios.py`, `test_admin_page.py`, `test_audit_fixes.py`), covering authentication, password policy, hashed sessions & logout cleanup, security events, CSRF Origin & `TRUSTED_PROXIES` checks, rate limiting, atomic quotas & promo codes, studio project sync & IDOR protection, standalone `/admin` access control, analytics, monitoring/model unload, portal registration toggle & announcement banner, API `error_code` and SSE `status_code` localization, PostgreSQL/SQLite query compatibility, web search & SSRF filtering, magic-bytes file validation & `.csv`/`.xlsx`/`.pptx` parsing, vision, `edge-tts` / `gTTS` fallback, public sharing & revocation, message editing & branch truncation, variant carousel persistence (including interrupted regenerations), Pyodide worker contracts, local vendor assets, i18n trilingual symmetry (`en`/`ru`/`ka`), themes, and modular JS loading.
 
 ---
 

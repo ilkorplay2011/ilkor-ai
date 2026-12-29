@@ -289,6 +289,22 @@ async function streamAssistantResponse({
     scrollToBottom(false);
   }
 
+  function resolveStatusText(statusCode, params) {
+    const cleanCode = String(statusCode || "").trim();
+    if (!cleanCode) return "";
+    const dictMap = typeof window !== "undefined" ? window.TRANSLATIONS : null;
+    if (!dictMap) return "";
+    const lang = currentLang();
+    const key = `status.${cleanCode}`;
+    if (
+      (dictMap[lang] && Object.prototype.hasOwnProperty.call(dictMap[lang], key)) ||
+      (dictMap.en && Object.prototype.hasOwnProperty.call(dictMap.en, key))
+    ) {
+      return tr(key, params && typeof params === "object" ? params : {});
+    }
+    return "";
+  }
+
   function applyStatusEvent(statusData) {
     if (!statusData) return;
     const shouldLocalize = currentLang() !== "ru";
@@ -299,11 +315,13 @@ async function streamAssistantResponse({
         warningBannerEl.className = "search-warning-line";
         bubbleEl.insertBefore(warningBannerEl, contentEl);
       }
+      const codedWarn = resolveStatusText(statusData.status_code, statusData.params);
       const rawWarn = stripLeadingEmojis(statusData.message || "");
       const warnText =
-        !rawWarn || (shouldLocalize && hasCyr(rawWarn))
+        codedWarn ||
+        (!rawWarn || (shouldLocalize && hasCyr(rawWarn))
           ? tr("status.search_empty_warning")
-          : rawWarn;
+          : rawWarn);
       setButtonIconText(warningBannerEl, "alert-triangle", warnText, "ui-icon-xs");
       showToast(warnText);
       scrollToBottom(false);
@@ -322,19 +340,14 @@ async function streamAssistantResponse({
       reading: "status.reading",
       generating: "status.generating",
     };
+    const codedMsg = resolveStatusText(statusData.status_code, statusData.params);
     const rawMsg = stripLeadingEmojis(statusData.message || "");
     const localizedStageText = stageKeyMap[statusData.stage]
       ? tr(stageKeyMap[statusData.stage])
       : tr("status.generating");
-    const preferLocalizedStage =
-      statusData.stage === "rewriting" ||
-      statusData.stage === "searching" ||
-      statusData.stage === "reading" ||
-      statusData.stage === "generating";
     let cleanMsg =
-      !rawMsg || preferLocalizedStage || (shouldLocalize && hasCyr(rawMsg))
-        ? localizedStageText
-        : rawMsg;
+      codedMsg ||
+      (!rawMsg || (shouldLocalize && hasCyr(rawMsg)) ? localizedStageText : rawMsg);
     if (statusData.stage === "searching" && !isTargetedSearch && statusData.query) {
       const shortQ = String(statusData.query).trim().slice(0, 56);
       if (shortQ) {

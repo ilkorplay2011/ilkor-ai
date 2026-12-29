@@ -266,7 +266,7 @@ async def perform_web_search(
         else []
     )
 
-    await _notify("rewriting", "Формулирую запрос...")
+    await _notify("rewriting", "Formulating search query...", status_code="rewriting")
     rewritten_queries = await rewrite_search_queries(
         client,
         user_query,
@@ -293,8 +293,10 @@ async def perform_web_search(
             "web_count": 0,
             "context_text": "",
             "context_chars": 0,
-            "errors": ["Пустой поисковый запрос."],
-            "warning": "Поиск не дал результатов (пустой запрос), отвечаю без интернета.",
+            "errors": ["Empty search query."],
+            "warning": "Search returned no results (empty query), replying without web context.",
+            "warning_code": "search_empty_query_warning",
+            "warning_params": {},
         }
 
     if domains:
@@ -324,11 +326,12 @@ async def perform_web_search(
     notes: list[str] = []
 
     if search_mode == "targeted" and not domains:
-        notes.append("Домены не выбраны — поиск выполнен по общим источникам.")
+        notes.append("No domains selected — searched general sources instead.")
 
     await _notify(
         "searching",
-        "Поиск по выбранным источникам..." if domains else "Ищу источники...",
+        "Searching selected sources..." if domains else "Searching sources...",
+        status_code="searching_targeted" if domains else "searching",
         domains=domains,
         query=base_query,
     )
@@ -662,7 +665,8 @@ async def perform_web_search(
         if fetch_candidates:
             await _notify(
                 "reading",
-                "Читаю страницы...",
+                "Reading web pages...",
+                status_code="reading",
                 query=base_query,
                 candidates_count=len(fetch_candidates),
             )
@@ -697,16 +701,22 @@ async def perform_web_search(
     context_chars = len(context_text)
 
     warning_text: str | None = None
+    warning_code: str | None = None
+    warning_params: dict[str, object] = {}
     if len(collected) == 0:
         if search_mode == "targeted" and domains:
             domains_label = ", ".join(domains[:3])
             warning_text = (
-                f"Поиск по выбранным источникам ({domains_label}) не дал результатов, отвечаю без интернета."
+                f"Search across selected sources ({domains_label}) returned no results, replying without web context."
             )
+            warning_code = "search_targeted_empty_warning"
+            warning_params = {"domains": domains_label}
         elif errors:
-            warning_text = "Поиск не дал результатов (источники недоступны), отвечаю без интернета."
+            warning_text = "Search returned no results (sources unavailable), replying without web context."
+            warning_code = "search_unavailable_warning"
         else:
-            warning_text = "Поиск не дал результатов, отвечаю без интернета."
+            warning_text = "Search returned no results, replying without web context."
+            warning_code = "search_empty_warning"
         logger.warning(
             "Веб-поиск завершён без результатов | mode=%s | intent=%s | query=%r | wikipedia=0 | google_news=0 | web=0 | chars=0 | errors=%s",
             search_mode,
@@ -744,6 +754,8 @@ async def perform_web_search(
         "context_chars": context_chars,
         "errors": errors,
         "warning": warning_text,
+        "warning_code": warning_code,
+        "warning_params": warning_params,
     }
 
 

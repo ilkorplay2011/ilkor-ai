@@ -129,6 +129,25 @@ module.exports = [
     },
   },
   {
+    files: ["static/js/admin_page.js"],
+    languageOptions: {
+      globals: {
+        ...BROWSER_GLOBALS,
+        t: "readonly",
+        getLang: "readonly",
+        setLang: "readonly",
+        applyTranslations: "readonly",
+        TRANSLATIONS: "readonly",
+      },
+    },
+    rules: {
+      "no-undef": "error",
+      "no-redeclare": "error",
+      "no-dupe-keys": "error",
+      "no-unreachable": "warn",
+    },
+  },
+  {
     files: ["static/js/pyodide-worker.js"],
     languageOptions: {
       globals: {

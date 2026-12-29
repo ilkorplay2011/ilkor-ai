@@ -860,7 +860,6 @@ class AuthTests(IlkorPortalTestCase):
         repo_root = Path(__file__).resolve().parent.parent
         i18n_src = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
         for key in (
-            "admin.subtab_logs",
             "admin.logs_action_all",
             "admin.logs_col_time",
             "admin.logs_col_admin",
@@ -869,7 +868,6 @@ class AuthTests(IlkorPortalTestCase):
             "admin.logs_col_details",
             "admin.logs_col_ip",
             "admin.logs_empty",
-            "admin.logs_load_more",
         ):
             self.assertEqual(i18n_src.count(f'"{key}":'), 3, key)
 

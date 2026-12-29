@@ -896,7 +896,8 @@ console.log(JSON.stringify({
                         headers=headers,
                     )
                     self.assertEqual(res.status_code, 200)
-                    self.assertIn("Не удалось распознать изображение (ReadTimeout)", res.text)
+                    self.assertIn('"status_code": "vision_failed"', res.text)
+                    self.assertIn("Failed to recognize image (ReadTimeout)", res.text)
                     self.assertNotIn("()", res.text)
                     sys_prompt = fake_client.stream_calls[-1]["messages"][0]["content"]
                     self.assertIn(

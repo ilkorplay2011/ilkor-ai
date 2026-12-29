@@ -190,7 +190,8 @@ def create_chat_event_generator(ctx: PreparedChatContext):
                 {
                     "stage": "generating",
                     "level": "info",
-                    "message": "Формирование финального ответа...",
+                    "status_code": "finalizing_response",
+                    "message": "Preparing final response...",
                 },
             )
             fb_base_prompt = base_system_prompt or build_runtime_system_prompt(selected_model)
@@ -321,7 +322,9 @@ def create_chat_event_generator(ctx: PreparedChatContext):
                     {
                         "stage": "routing",
                         "level": "info",
-                        "message": f"Выбрана модель: {model_info['name']} (Авто)",
+                        "status_code": "routing_selected",
+                        "params": {"model": model_info["name"]},
+                        "message": f"Selected model: {model_info['name']} (Auto)",
                     },
                 )
 
@@ -389,7 +392,8 @@ def create_chat_event_generator(ctx: PreparedChatContext):
                     {
                         "stage": "vision",
                         "level": "info",
-                        "message": "Анализ изображения модулем зрения...",
+                        "status_code": "vision",
+                        "message": "Analyzing image via Ilkor Vision...",
                     },
                 )
                 if use_vision_pipeline:
@@ -448,7 +452,9 @@ def create_chat_event_generator(ctx: PreparedChatContext):
                             {
                                 "stage": "warning",
                                 "level": "warning",
-                                "message": f"Не удалось распознать изображение ({err_reason}), продолжаю ответ по тексту.",
+                                "status_code": "vision_failed",
+                                "params": {"reason": err_reason},
+                                "message": f"Failed to recognize image ({err_reason}), continuing with text only.",
                             },
                         )
                     finally:
@@ -532,7 +538,9 @@ def create_chat_event_generator(ctx: PreparedChatContext):
                         "domains": [],
                         "items": [],
                         "errors": [str(search_exc)],
-                        "warning": "Поиск не дал результатов (ошибка сервиса поиска), отвечаю без интернета.",
+                        "warning": "Search returned no results (search service error), replying without web context.",
+                        "warning_code": "search_service_error",
+                        "warning_params": {},
                     }
                 finally:
                     if not search_task.done():
@@ -557,9 +565,11 @@ def create_chat_event_generator(ctx: PreparedChatContext):
                         {
                             "stage": "warning",
                             "level": "warning",
+                            "status_code": search_payload.get("warning_code") or "search_empty_warning",
+                            "params": search_payload.get("warning_params") or {},
                             "message": (
                                 search_payload.get("warning")
-                                or "Поиск не дал результатов, отвечаю без интернета."
+                                or "Search returned no results, replying without web context."
                             ),
                             "errors": search_payload.get("errors", []),
                         },
@@ -681,22 +691,26 @@ def create_chat_event_generator(ctx: PreparedChatContext):
                 *ollama_dialog_messages,
             ]
 
-            gen_status = (
-                "Размышление и подготовка ответа..."
-                if effective_thinking
-                else (
-                    "Мгновенный ответ..."
-                    if selected_model in (FLASH_LITE_15_MODEL_ID, FLASH_LITE_MODEL_ID)
-                    else (
-                        "Быстрая генерация ответа..."
-                        if selected_model == FLASH_MODEL_ID
-                        else "Генерация ответа..."
-                    )
-                )
-            )
+            if effective_thinking:
+                gen_status_code = "generating_thinking"
+                gen_status = "Thinking and preparing response..."
+            elif selected_model in (FLASH_LITE_15_MODEL_ID, FLASH_LITE_MODEL_ID):
+                gen_status_code = "generating_instant"
+                gen_status = "Instant response..."
+            elif selected_model == FLASH_MODEL_ID:
+                gen_status_code = "generating_fast"
+                gen_status = "Fast response generation..."
+            else:
+                gen_status_code = "generating"
+                gen_status = "Generating response..."
             yield format_sse(
                 "status",
-                {"stage": "generating", "level": "info", "message": gen_status},
+                {
+                    "stage": "generating",
+                    "level": "info",
+                    "status_code": gen_status_code,
+                    "message": gen_status,
+                },
             )
 
             async for hb in _acquire_ollama_slot():

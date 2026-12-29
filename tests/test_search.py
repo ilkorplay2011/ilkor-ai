@@ -110,7 +110,9 @@ class SearchTests(IlkorPortalTestCase):
                 "wiki_count": 0,
                 "news_count": 0,
                 "errors": ["Google News timeout"],
-                "warning": "⚠️ Поиск не дал результатов (ошибка поисковика), отвечаю без интернета.",
+                "warning": "Search returned no results (sources unavailable), replying without web context.",
+                "warning_code": "search_unavailable_warning",
+                "warning_params": {},
             }
             fake_empty_client = _FakeOllamaHttpClient(router_reply="FLASH", stream_tokens=["Ответ"])
             app.state.http_client = fake_empty_client
@@ -136,7 +138,11 @@ class SearchTests(IlkorPortalTestCase):
                 if ev == "status" and d.get("stage") == "warning"
             ]
             self.assertEqual(len(warnings), 1)
-            self.assertIn("⚠️ Поиск не дал результатов", warnings[0]["message"])
+            self.assertIn(
+                warnings[0].get("status_code"),
+                ("search_empty_warning", "search_unavailable_warning"),
+            )
+            self.assertIn("Search returned no results", warnings[0]["message"])
 
             empty_messages = fake_empty_client.recorded_streams[0][1]["messages"]
             empty_sys = empty_messages[0]["content"]
