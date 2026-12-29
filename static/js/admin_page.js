@@ -45,6 +45,14 @@
     return key;
   }
 
+  function currentLang() {
+    if (typeof window.getLang === "function") {
+      return window.getLang();
+    }
+    const docLang = document.documentElement ? document.documentElement.lang : "";
+    return docLang === "ru" || docLang === "ka" ? docLang : "en";
+  }
+
   function $(id) {
     return document.getElementById(id);
   }
@@ -186,6 +194,24 @@
     };
   }
 
+  function resolveApiErrorMessage(errorCode, fallbackMessage = "") {
+    const cleanCode = String(errorCode || "").trim();
+    const dictMap = typeof window !== "undefined" ? window.TRANSLATIONS : null;
+    if (cleanCode && dictMap) {
+      const lang = currentLang();
+      for (const prefix of ["api.errors.", "auth.errors."]) {
+        const key = `${prefix}${cleanCode}`;
+        if (
+          (dictMap[lang] && Object.prototype.hasOwnProperty.call(dictMap[lang], key)) ||
+          (dictMap.en && Object.prototype.hasOwnProperty.call(dictMap.en, key))
+        ) {
+          return tr(key);
+        }
+      }
+    }
+    return String(fallbackMessage || "").trim();
+  }
+
   async function apiJson(url, options = {}) {
     const opts = {
       credentials: "same-origin",
@@ -210,9 +236,13 @@
       }
     }
     if (!resp.ok) {
-      const err = new Error(data.detail || `HTTP ${resp.status}`);
+      const errorCode = String(data.error_code || "").trim();
+      const rawMsg = data.error || data.detail || `HTTP ${resp.status}`;
+      const message = resolveApiErrorMessage(errorCode, rawMsg) || `HTTP ${resp.status}`;
+      const err = new Error(message);
       err.status = resp.status;
-      err.errorCode = data.error_code || "";
+      err.errorCode = errorCode;
+      err.rawError = rawMsg;
       throw err;
     }
     return data;
@@ -931,12 +961,20 @@
         window.location.href = "/";
         return;
       }
-      if (resp.status === 404) {
-        showToast(tr("admin.export_feedback_empty"), true);
-        return;
-      }
       if (!resp.ok) {
-        showToast(tr("admin.export_feedback_err"), true);
+        let errorCode = "";
+        let rawMsg = "";
+        try {
+          const errData = await resp.json();
+          errorCode = String((errData && errData.error_code) || "").trim();
+          rawMsg = String((errData && (errData.error || errData.detail)) || "");
+        } catch {
+          // ignore non-JSON error body
+        }
+        const fallback =
+          resp.status === 404 ? tr("admin.export_feedback_empty") : tr("admin.export_feedback_err");
+        const localized = resolveApiErrorMessage(errorCode, rawMsg || fallback) || fallback;
+        showToast(localized, true);
         return;
       }
       const blob = await resp.blob();

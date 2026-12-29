@@ -271,7 +271,7 @@ async def admin_export_feedback(
             raise auth_http_error(
                 404,
                 "feedback_dataset_empty",
-                "Файл фидбека ещё не создан или пуст.",
+                "Feedback dataset has not been created yet or is empty.",
             )
         raw_bytes = await asyncio.to_thread(fb_path.read_bytes)
     except HTTPException:
@@ -280,14 +280,14 @@ async def admin_export_feedback(
         raise auth_http_error(
             500,
             "feedback_export_failed",
-            "Не удалось прочитать файл фидбека.",
+            "Failed to read feedback dataset file.",
         ) from exc
 
     if not raw_bytes or not raw_bytes.strip():
         raise auth_http_error(
             404,
             "feedback_dataset_empty",
-            "Файл фидбека ещё не создан или пуст.",
+            "Feedback dataset has not been created yet or is empty.",
         )
 
     return Response(
@@ -314,7 +314,8 @@ async def admin_monitoring(
         f"admin:{admin['id']}",
         max_requests=60,
         window_seconds=60.0,
-        message="Слишком много запросов мониторинга. Попробуйте через минуту.",
+        message="Too many monitoring requests. Please try again in a minute.",
+        error_code="monitoring_rate_limited",
     )
     response.headers["Cache-Control"] = "no-store"
     db_path = request.app.state.db_path
@@ -362,14 +363,14 @@ async def admin_unload_ollama_model(
     response.headers["Cache-Control"] = "no-store"
     model_name = (payload.model or "").strip()
     if not model_name:
-        raise auth_http_error(400, "invalid_model_name", "Укажите имя модели для выгрузки.")
+        raise auth_http_error(400, "invalid_model_name", "Specify a model name to unload.")
 
     result = await unload_ollama_model(request.app.state.http_client, model_name)
     if not result.get("unloaded"):
         raise auth_http_error(
             502,
             "ollama_unload_failed",
-            "Не удалось выгрузить модель из Ollama.",
+            "Failed to unload model from Ollama.",
         )
 
     await _safe_record_admin_log(
@@ -419,9 +420,10 @@ async def admin_update_portal_settings(
             db_path=db_path,
         )
     except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail="Текст баннера не должен превышать 300 символов.",
+        raise auth_http_error(
+            400,
+            "banner_too_long",
+            "Announcement banner text must not exceed 300 characters.",
         ) from exc
 
     await _safe_record_admin_log(
@@ -449,7 +451,8 @@ async def admin_analytics(
         f"admin:{admin['id']}",
         max_requests=30,
         window_seconds=60.0,
-        message="Слишком много запросов аналитики. Попробуйте через минуту.",
+        message="Too many analytics requests. Please try again in a minute.",
+        error_code="analytics_rate_limited",
     )
     response.headers["Cache-Control"] = "no-store"
     return await asyncio.to_thread(
@@ -536,7 +539,7 @@ async def admin_get_user_detail(
     db_path = request.app.state.db_path
     user_obj = await asyncio.to_thread(get_user_with_stats, user_id, db_path)
     if user_obj is None:
-        raise HTTPException(status_code=404, detail="Пользователь не найден.")
+        raise auth_http_error(404, "user_not_found", "User not found.")
     global_limits = await asyncio.to_thread(get_global_limits, db_path)
     return {"user": serialize_user(user_obj, global_limits=global_limits, include_stats=True)}
 
@@ -561,13 +564,14 @@ async def admin_change_role(
         )
     except ValueError as exc:
         err_key = str(exc)
-        raise HTTPException(
-            status_code=400,
-            detail=_ADMIN_ERROR_MESSAGES.get(err_key, "Некорректная роль."),
+        raise auth_http_error(
+            400,
+            err_key if err_key in _ADMIN_ERROR_MESSAGES else "invalid_role",
+            _ADMIN_ERROR_MESSAGES.get(err_key, "Invalid role."),
         ) from exc
 
     if updated is None:
-        raise HTTPException(status_code=404, detail="Пользователь не найден.")
+        raise auth_http_error(404, "user_not_found", "User not found.")
     await _safe_record_admin_log(
         request,
         admin,
@@ -629,13 +633,14 @@ async def admin_patch_user(
         )
     except ValueError as exc:
         err_key = str(exc)
-        raise HTTPException(
-            status_code=400,
-            detail=_ADMIN_ERROR_MESSAGES.get(err_key, "Некорректные параметры пользователя."),
+        raise auth_http_error(
+            400,
+            err_key if err_key in _ADMIN_ERROR_MESSAGES else "invalid_user_params",
+            _ADMIN_ERROR_MESSAGES.get(err_key, "Invalid user parameters."),
         ) from exc
 
     if updated is None:
-        raise HTTPException(status_code=404, detail="Пользователь не найден.")
+        raise auth_http_error(404, "user_not_found", "User not found.")
 
     tracked_fields = (
         "role",
@@ -699,7 +704,7 @@ async def admin_revoke_user_sessions(
     db_path = request.app.state.db_path
     target = await asyncio.to_thread(get_user_by_id, user_id, db_path)
     if target is None:
-        raise HTTPException(status_code=404, detail="Пользователь не найден.")
+        raise auth_http_error(404, "user_not_found", "User not found.")
 
     is_self = int(user_id) == int(admin["id"])
     current_token = extract_session_token(request) if is_self else None
@@ -755,11 +760,11 @@ async def admin_reset_user_password(
         raise auth_http_error(
             400,
             "cannot_reset_own_password",
-            "Для смены собственного пароля используйте вкладку «Безопасность» в Настройках.",
+            "Use the Security tab in Settings to change your own password.",
         )
     target = await asyncio.to_thread(get_user_by_id, user_id, db_path)
     if target is None:
-        raise HTTPException(status_code=404, detail="Пользователь не найден.")
+        raise auth_http_error(404, "user_not_found", "User not found.")
 
     temp_password = _generate_temporary_password(12)
     new_hash = await asyncio.to_thread(hash_password, temp_password)
@@ -848,9 +853,10 @@ async def admin_update_global_limits(
         )
     except ValueError as exc:
         err_key = str(exc)
-        raise HTTPException(
-            status_code=400,
-            detail=_ADMIN_ERROR_MESSAGES.get(err_key, "Некорректный лимит."),
+        raise auth_http_error(
+            400,
+            err_key if err_key in _ADMIN_ERROR_MESSAGES else "invalid_limit",
+            _ADMIN_ERROR_MESSAGES.get(err_key, "Invalid limit."),
         ) from exc
     await _safe_record_admin_log(
         request,
@@ -894,9 +900,10 @@ async def admin_create_promo(
         )
     except ValueError as exc:
         err_key = str(exc)
-        raise HTTPException(
-            status_code=400,
-            detail=_ADMIN_ERROR_MESSAGES.get(err_key, "Некорректные параметры промокода."),
+        raise auth_http_error(
+            400,
+            err_key if err_key in _ADMIN_ERROR_MESSAGES else "invalid_promo_params",
+            _ADMIN_ERROR_MESSAGES.get(err_key, "Invalid promo code parameters."),
         ) from exc
     await _safe_record_admin_log(
         request,
@@ -929,7 +936,7 @@ async def admin_remove_promo(
     )
     deleted = await asyncio.to_thread(delete_promo_code, promo_id, db_path)
     if not deleted:
-        raise HTTPException(status_code=404, detail="Промокод не найден.")
+        raise auth_http_error(404, "promo_not_found", "Promo code not found.")
     await _safe_record_admin_log(
         request,
         admin,

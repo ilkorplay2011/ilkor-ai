@@ -1171,7 +1171,7 @@ def _find_regeneration_plan(
             return {
                 "chat_id": str(chat_row["id"]),
                 "chat_title": str(chat_row["title"]),
-                "error": "Целевой ответ ассистента для перегенерации не найден.",
+                "error": "Target assistant message for regeneration was not found.",
             }
         prior_variants, _ = _normalize_message_variants(rows[target_idx])
         delete_from_id = int(rows[target_idx]["id"])
@@ -1191,7 +1191,7 @@ def _find_regeneration_plan(
         return {
             "chat_id": str(chat_row["id"]),
             "chat_title": str(chat_row["title"]),
-            "error": "Нет пользовательского запроса для перегенерации ответа.",
+            "error": "No user message found to regenerate a response for.",
         }
 
     user_atts = _deserialize_json(last_user_row["attachments"], [])

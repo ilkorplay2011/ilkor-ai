@@ -75,12 +75,12 @@ def _optimize_image_to_jpeg(raw_bytes: bytes, safe_name: str) -> bytes:
             width, height = src_img.size
             if width <= 0 or height <= 0:
                 raise VisionError(
-                    f"Файл «{safe_name}» имеет некорректные размеры изображения.",
+                    f'File "{safe_name}" has invalid image dimensions.',
                     status_code=400,
                 )
             if width * height > MAX_IMAGE_PIXELS:
                 raise VisionError(
-                    f"Разрешение изображения «{safe_name}» превышает допустимый предел безопасности.",
+                    f'Image resolution of "{safe_name}" exceeds the safety limit.',
                     status_code=413,
                 )
             img = ImageOps.exif_transpose(src_img)
@@ -106,12 +106,12 @@ def _optimize_image_to_jpeg(raw_bytes: bytes, safe_name: str) -> bytes:
         raise
     except Image.DecompressionBombError as exc:
         raise VisionError(
-            f"Разрешение изображения «{safe_name}» превышает допустимый предел безопасности.",
+            f'Image resolution of "{safe_name}" exceeds the safety limit.',
             status_code=413,
         ) from exc
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise VisionError(
-            f"Файл «{safe_name}» повреждён или не является корректным изображением.",
+            f'File "{safe_name}" is corrupted or not a valid image.',
             status_code=400,
         ) from exc
 
@@ -142,24 +142,24 @@ def validate_and_encode_image_bytes(
     if ext not in ALLOWED_IMAGE_EXTENSIONS:
         allowed_str = ", ".join(sorted(ALLOWED_IMAGE_EXTENSIONS))
         raise VisionError(
-            f"Неподдерживаемый формат изображения «{ext or 'без расширения'}». Разрешены: {allowed_str}.",
+            f'Unsupported image format "{ext or "no extension"}". Allowed: {allowed_str}.',
             status_code=400,
         )
 
     size_bytes = len(raw_bytes)
     if size_bytes == 0:
-        raise VisionError("Файл изображения пуст.", status_code=400)
+        raise VisionError("Image file is empty.", status_code=400)
     if size_bytes > MAX_IMAGE_UPLOAD_SIZE_BYTES:
         max_mb = MAX_IMAGE_UPLOAD_SIZE_BYTES // (1024 * 1024)
         raise VisionError(
-            f"Изображение «{safe_name}» слишком большое (лимит {max_mb} МБ).",
+            f'Image "{safe_name}" is too large (limit {max_mb} MB).',
             status_code=413,
         )
 
     detected = _detect_image_format(raw_bytes)
     if detected is None:
         raise VisionError(
-            f"Файл «{safe_name}» не является корректным изображением PNG, JPG или WEBP.",
+            f'File "{safe_name}" is not a valid PNG, JPG, or WEBP image.',
             status_code=400,
         )
 
@@ -187,7 +187,7 @@ def normalize_image_base64(
     """Нормализует base64-изображение из JSON-запроса чата с валидацией размера и формата."""
     payload = str(raw_b64 or "").strip()
     if not payload:
-        raise VisionError("Передано пустое изображение.", status_code=400)
+        raise VisionError("Empty image payload.", status_code=400)
 
     resolved_mime = (mime_type or "").split(";", 1)[0].strip().lower()
     data_match = _DATA_URI_RE.match(payload)
@@ -200,14 +200,14 @@ def normalize_image_base64(
         max_mb = MAX_IMAGE_UPLOAD_SIZE_BYTES // (1024 * 1024)
         safe_name = Path(filename or "image.png").name
         raise VisionError(
-            f"Изображение «{safe_name}» слишком большое (лимит {max_mb} МБ).",
+            f'Image "{safe_name}" is too large (limit {max_mb} MB).',
             status_code=413,
         )
 
     try:
         raw_bytes = base64.b64decode(payload, validate=True)
     except Exception as exc:
-        raise VisionError("Некорректное base64-кодирование изображения.", status_code=400) from exc
+        raise VisionError("Invalid base64 image encoding.", status_code=400) from exc
 
     return validate_and_encode_image_bytes(filename, raw_bytes, mime_type=resolved_mime)
 
@@ -265,13 +265,13 @@ async def analyze_image_with_vision(
             )
         except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
             raise OllamaConnectionError(
-                f"Не удалось подключиться к Ollama по адресу {OLLAMA_BASE_URL}."
+                f"Failed to connect to Ollama at {OLLAMA_BASE_URL}."
             ) from exc
 
         if response.status_code == 404:
             raise OllamaModelNotFoundError(
                 VISION_OLLAMA_MODEL,
-                f"Модель зрения {VISION_OLLAMA_MODEL} не найдена в Ollama.",
+                f"Vision model {VISION_OLLAMA_MODEL} was not found in Ollama.",
             )
         if response.status_code == 400 and use_think is not None and idx + 1 < len(attempt_flags):
             logger.warning(
@@ -282,13 +282,13 @@ async def analyze_image_with_vision(
             continue
         if response.status_code >= 400:
             raise OllamaAPIError(
-                f"Ошибка модуля зрения {VISION_OLLAMA_MODEL} (HTTP {response.status_code})."
+                f"Vision module error for {VISION_OLLAMA_MODEL} (HTTP {response.status_code})."
             )
 
         try:
             last_data = response.json()
         except ValueError as exc:
-            raise OllamaAPIError(f"Некорректный JSON от {VISION_OLLAMA_MODEL}: {exc}") from exc
+            raise OllamaAPIError(f"Invalid JSON response from {VISION_OLLAMA_MODEL}: {exc}") from exc
         break
 
     raw_text = str((last_data or {}).get("message", {}).get("content", "")).strip()

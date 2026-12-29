@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel
 
-from backend.auth import get_current_user
+from backend.auth import auth_http_error, get_current_user
 from backend.database import (
     _UNSET,
     create_folder,
@@ -67,9 +67,10 @@ async def create_user_folder(
         )
     except ValueError as exc:
         if str(exc) == "empty_name":
-            raise HTTPException(
-                status_code=400,
-                detail="Название папки не может быть пустым.",
+            raise auth_http_error(
+                400,
+                "empty_folder_name",
+                "Folder name cannot be empty.",
             ) from exc
         raise
     return folder
@@ -85,7 +86,7 @@ async def patch_user_folder(
     """Обновляет название, цвет, системную инструкцию или порядок папки."""
     fields = payload.model_fields_set
     if not fields:
-        raise HTTPException(status_code=400, detail="Не переданы поля для обновления.")
+        raise auth_http_error(400, "no_update_fields", "No fields provided for update.")
 
     db_path = request.app.state.db_path
     try:
@@ -101,14 +102,15 @@ async def patch_user_folder(
         )
     except ValueError as exc:
         if str(exc) == "empty_name":
-            raise HTTPException(
-                status_code=400,
-                detail="Название папки не может быть пустым.",
+            raise auth_http_error(
+                400,
+                "empty_folder_name",
+                "Folder name cannot be empty.",
             ) from exc
         raise
 
     if updated is None:
-        raise HTTPException(status_code=404, detail="Папка не найдена.")
+        raise auth_http_error(404, "folder_not_found", "Folder not found.")
     return updated
 
 
@@ -122,5 +124,5 @@ async def remove_user_folder(
     db_path = request.app.state.db_path
     deleted = await asyncio.to_thread(delete_folder, folder_id, user["id"], db_path)
     if not deleted:
-        raise HTTPException(status_code=404, detail="Папка не найдена.")
+        raise auth_http_error(404, "folder_not_found", "Folder not found.")
     return {"deleted": True, "id": folder_id}

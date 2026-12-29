@@ -568,6 +568,57 @@ class AdminAnalyticsBackendTests(unittest.TestCase):
         self.assertNotIn("/static/js/admin.js", index_html)
         self.assertFalse((repo_root / "static" / "js" / "admin.js").exists())
 
+    def test_analytics_rate_limit_and_api_error_localization(self):
+        import re
+
+        cyr_re = re.compile(r"[А-Яа-яЁё]")
+        create_user("rl_admin", hash_password("AdminPass123"), self.db_path)
+        with TestClient(app_module.app) as client:
+            app_module.app.state.db_path = self.db_path
+            app_module.app.state.rate_limit_buckets = {}
+            self._login(client, "rl_admin", "AdminPass123")
+            last_resp = None
+            for _ in range(32):
+                last_resp = client.get("/api/admin/analytics?days=7")
+                if last_resp.status_code == 429:
+                    break
+            self.assertIsNotNone(last_resp)
+            self.assertEqual(last_resp.status_code, 429)
+            body = last_resp.json()
+            self.assertEqual(body.get("error_code"), "analytics_rate_limited")
+            self.assertIsNone(cyr_re.search(str(body.get("detail") or "")))
+            self.assertIsNone(cyr_re.search(str(body.get("error") or "")))
+
+        repo_root = Path(__file__).resolve().parent.parent
+        i18n_text = (repo_root / "static" / "js" / "i18n.js").read_text(encoding="utf-8")
+        for key in (
+            "api.errors.rate_limited",
+            "api.errors.analytics_rate_limited",
+            "api.errors.monitoring_rate_limited",
+            "api.errors.csrf_origin_mismatch",
+            "api.errors.feedback_dataset_empty",
+            "api.errors.feedback_export_failed",
+            "api.errors.user_not_found",
+            "api.errors.cannot_reset_own_password",
+            "api.errors.model_coming_soon",
+            "api.errors.chat_not_found",
+            "api.errors.folder_not_found",
+            "api.errors.invalid_file",
+            "api.errors.export_empty",
+            "api.errors.web_search_disabled",
+        ):
+            self.assertEqual(
+                i18n_text.count(f'"{key}"'),
+                3,
+                f"Ключ {key} должен присутствовать в en, ru и ka",
+            )
+
+        admin_js = (repo_root / "static" / "js" / "admin_page.js").read_text(encoding="utf-8")
+        self.assertIn("function resolveApiErrorMessage(", admin_js)
+        self.assertIn("resolveApiErrorMessage(errorCode,", admin_js)
+        self.assertIn("function currentLang(", admin_js)
+        self.assertIn("window.getLang", admin_js)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -34,7 +34,7 @@ def _validate_studio_type(studio_type: str) -> str:
         raise auth_http_error(
             400,
             "invalid_studio_type",
-            "Неподдерживаемый тип студии. Допустимы: slides, charts.",
+            "Unsupported studio type. Allowed: slides, charts.",
         )
     return clean
 
@@ -49,7 +49,7 @@ def _validate_project_id(project_id: str) -> str:
         raise auth_http_error(
             400,
             "invalid_project_id",
-            "Некорректный идентификатор проекта студии.",
+            "Invalid studio project identifier.",
         )
     return clean
 
@@ -62,7 +62,7 @@ async def _read_bounded_studio_payload(request: Request) -> dict[str, Any]:
         raise auth_http_error(
             413,
             "studio_project_too_large",
-            "Размер проекта студии превышает допустимый лимит.",
+            "Studio project size exceeds the maximum allowed limit.",
         )
 
     chunks: list[bytes] = []
@@ -85,14 +85,14 @@ async def _read_bounded_studio_payload(request: Request) -> dict[str, Any]:
         raise auth_http_error(
             400,
             "invalid_json",
-            f"Некорректный JSON проекта: {exc}",
+            f"Invalid project JSON: {exc}",
         ) from exc
 
     if not isinstance(parsed, dict):
         raise auth_http_error(
             400,
             "invalid_json",
-            "Ожидается JSON-объект проекта.",
+            "Expected a JSON object for project payload.",
         )
     return parsed
 
@@ -135,7 +135,7 @@ async def get_studio_project_detail(
         raise auth_http_error(
             404,
             "studio_project_not_found",
-            "Проект студии не найден.",
+            "Studio project not found.",
         )
     return {"project": project}
 
@@ -155,7 +155,7 @@ async def save_studio_project(
         "studio_save",
         f"user:{user['id']}",
         max_requests=60,
-        message="Слишком частые сохранения проекта. Попробуйте через несколько секунд.",
+        message="Project saves are too frequent. Please try again in a few seconds.",
     )
 
     body = await _read_bounded_studio_payload(request)
@@ -163,7 +163,7 @@ async def save_studio_project(
     if "data" in body and body["data"] is not None:
         data_obj = body["data"]
         if not isinstance(data_obj, dict):
-            raise auth_http_error(400, "invalid_json", "Поле data должно быть JSON-объектом.")
+            raise auth_http_error(400, "invalid_json", "Field 'data' must be a JSON object.")
         data_json_str = json.dumps(data_obj, ensure_ascii=False, separators=(",", ":"))
         if raw_title is None:
             raw_title = data_obj.get("title") or data_obj.get("name") or ""
@@ -175,7 +175,7 @@ async def save_studio_project(
                 raise ValueError("not_object")
         except Exception as exc:
             raise auth_http_error(
-                400, "invalid_json", "Поле data_json должно содержать валидный JSON-объект."
+                400, "invalid_json", "Field 'data_json' must contain a valid JSON object."
             ) from exc
         if raw_title is None:
             raw_title = parsed_check.get("title") or parsed_check.get("name") or ""
@@ -183,14 +183,14 @@ async def save_studio_project(
         raise auth_http_error(
             400,
             "invalid_json",
-            "Передайте поле data (JSON-объект) или data_json.",
+            "Provide either 'data' (JSON object) or 'data_json'.",
         )
 
     if len(data_json_str.encode("utf-8")) > int(MAX_STUDIO_PROJECT_BYTES):
         raise auth_http_error(
             413,
             "studio_project_too_large",
-            "Размер проекта студии превышает допустимый лимит.",
+            "Studio project size exceeds the maximum allowed limit.",
         )
 
     try:
@@ -217,15 +217,15 @@ async def save_studio_project(
             raise auth_http_error(
                 400,
                 "studio_project_limit_reached",
-                f"Достигнут лимит проектов для этой студии ({MAX_STUDIO_PROJECTS_PER_USER}). Удалите лишние проекты.",
+                f"Maximum number of projects reached for this studio ({MAX_STUDIO_PROJECTS_PER_USER}). Delete unused projects first.",
             ) from exc
         if code == "studio_project_not_found":
             raise auth_http_error(
                 404,
                 "studio_project_not_found",
-                "Проект студии не найден.",
+                "Studio project not found.",
             ) from exc
-        raise auth_http_error(400, code, "Не удалось сохранить проект студии.") from exc
+        raise auth_http_error(400, code, "Failed to save studio project.") from exc
 
     return {"project": meta, "created": created}
 
@@ -245,7 +245,7 @@ async def remove_studio_project(
         "studio_delete",
         f"user:{user['id']}",
         max_requests=30,
-        message="Слишком много запросов на удаление проектов. Попробуйте через минуту.",
+        message="Too many project deletion requests. Please try again in a minute.",
     )
     deleted = await asyncio.to_thread(
         delete_studio_project,
@@ -258,6 +258,6 @@ async def remove_studio_project(
         raise auth_http_error(
             404,
             "studio_project_not_found",
-            "Проект студии не найден.",
+            "Studio project not found.",
         )
     return {"deleted": True, "id": clean_id}

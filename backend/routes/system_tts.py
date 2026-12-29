@@ -284,7 +284,7 @@ async def text_to_speech(
         "tts",
         f"user:{user['id']}",
         max_requests=config.RATE_LIMIT_TTS_PER_MIN,
-        message="Слишком много запросов озвучки. Попробуйте через минуту.",
+        message="Too many text-to-speech requests. Please try again in a minute.",
     )
     clean_text = clean_text_for_tts(payload.text)
     if not clean_text or not _SPEAKABLE_CHAR_RE.search(clean_text):
@@ -306,7 +306,7 @@ async def text_to_speech(
         print(f"[TTS ERROR] {type(exc).__name__}: {err_text}", flush=True)
         traceback.print_exc()
         logger.exception("Ошибка синтеза TTS: %s", err_text)
-        safe_msg = "Не удалось синтезировать речь. Попробуйте позже."
+        safe_msg = "Failed to synthesize speech. Please try again later."
         return JSONResponse(
             status_code=500,
             content={
@@ -317,12 +317,13 @@ async def text_to_speech(
         )
 
     if not audio_bytes:
-        empty_err = "TTS вернул пустой аудиопоток (0 байт)."
+        empty_err = "TTS returned an empty audio stream (0 bytes)."
         print(f"[TTS ERROR] {empty_err}", flush=True)
         logger.error(empty_err)
         return JSONResponse(
             status_code=500,
             content={
+                "error_code": "tts_empty_audio",
                 "detail": empty_err,
                 "error": empty_err,
                 "error_type": "EmptyAudioStream",

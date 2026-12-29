@@ -74,7 +74,8 @@ def enforce_rate_limit(
     *,
     max_requests: int,
     window_seconds: float | None = None,
-    message: str = "Слишком много запросов. Попробуйте через минуту.",
+    message: str = "Too many requests. Please try again in a minute.",
+    error_code: str = "rate_limited",
 ) -> None:
     """Проверяет и фиксирует запрос в скользящем окне; при превышении лимита бросает HTTP 429."""
     if max_requests <= 0:
@@ -90,7 +91,7 @@ def enforce_rate_limit(
     recent = [ts for ts in bucket.get(key, []) if ts > cutoff]
     if len(recent) >= max_requests:
         bucket[key] = recent
-        raise auth_http_error(429, "rate_limited", message)
+        raise auth_http_error(429, error_code, message)
     recent.append(now)
     if len(bucket) > 2048:
         stale_keys = [

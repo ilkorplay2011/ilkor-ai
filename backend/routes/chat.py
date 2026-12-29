@@ -153,14 +153,14 @@ async def chat_stream(
         "chat",
         f"user:{user['id']}",
         max_requests=config.RATE_LIMIT_CHAT_PER_MIN,
-        message="Слишком много запросов к чату. Подождите немного и попробуйте снова.",
+        message="Too many chat requests. Please wait a moment and try again.",
     )
     if not _acquire_user_generation_slot(request.app, int(user["id"])):
         raise HTTPException(
             status_code=429,
             detail={
                 "error_code": "too_many_concurrent_streams",
-                "error": "У вас уже выполняется генерация ответа. Дождитесь её завершения или остановите текущий поток.",
+                "error": "Another response is already being generated for your account. Wait for it to finish or stop it first.",
             },
         )
     try:

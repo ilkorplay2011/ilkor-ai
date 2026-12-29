@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from backend.auth import get_current_user
+from backend.auth import auth_http_error, get_current_user
 from backend.rate_limit import enforce_rate_limit
 from config import DOCX_MIME_TYPE
 
@@ -359,13 +359,14 @@ async def export_conversation_docx(
         "export_docx",
         f"user:{user['id']}",
         max_requests=15,
-        message="Слишком много запросов на экспорт документа. Попробуйте через минуту.",
+        message="Too many document export requests. Please try again in a minute.",
     )
     raw_messages = payload.messages or []
     if len(raw_messages) > MAX_EXPORT_MESSAGES:
-        raise HTTPException(
-            status_code=413,
-            detail=f"Слишком много сообщений для одного экспорта (лимит {MAX_EXPORT_MESSAGES}).",
+        raise auth_http_error(
+            413,
+            "export_too_many_messages",
+            f"Too many messages for a single export (limit {MAX_EXPORT_MESSAGES}).",
         )
     valid_messages = [
         m
@@ -375,17 +376,16 @@ async def export_conversation_docx(
     ]
     total_chars = sum(len(m.content or "") for m in valid_messages)
     if total_chars > MAX_EXPORT_TOTAL_CHARS:
-        raise HTTPException(
-            status_code=413,
-            detail="Объём текста диалога превышает допустимый лимит экспорта.",
+        raise auth_http_error(
+            413,
+            "export_payload_too_large",
+            "Conversation text exceeds the maximum allowed export size.",
         )
     if not valid_messages:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error_code": "export_empty",
-                "error": "Нет сообщений для экспорта.",
-            },
+        raise auth_http_error(
+            400,
+            "export_empty",
+            "No messages to export.",
         )
 
     docx_bytes, date_stamp = await asyncio.to_thread(

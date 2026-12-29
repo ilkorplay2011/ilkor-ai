@@ -700,7 +700,8 @@ class QuotaTests(IlkorPortalTestCase):
                         headers=free_h,
                     )
                     self.assertEqual(ultra_err.status_code, 400)
-                    self.assertIn("в подготовке", ultra_err.json()["detail"])
+                    self.assertEqual(ultra_err.json().get("error_code"), "model_coming_soon")
+                    self.assertIn("in preparation", ultra_err.json()["detail"])
 
                     # 3. Исчерпание пробного лимита Pro (2/2) -> 3-й запрос возвращает 429 ДО вызова ilkor-vision
                     for i in range(2):

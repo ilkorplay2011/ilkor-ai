@@ -7,9 +7,10 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from fastapi import HTTPException, Request
+from fastapi import Request
 import httpx
 
+from backend.auth import auth_http_error
 from backend.chat_pipeline.schemas import (
     ChatRequest,
     _collect_and_validate_images,
@@ -90,20 +91,22 @@ async def prepare_chat_context(
     """Валидирует запрос, проверяет права/квоты, сохраняет сообщение пользователя и собирает контекст."""
     db_path = request.app.state.db_path
     if payload.mode == "manual" and is_ultra_model_id(payload.model):
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Модель Ilkor AI 1.0 Ultra находится в подготовке и появится в следующем обновлении. "
-                "Выберите Ilkor AI 1.0 Pro, Ilkor AI 1.5 Flash или Ilkor AI 1.5 Flash-Lite."
+        raise auth_http_error(
+            400,
+            "model_coming_soon",
+            (
+                "Model Ilkor AI 1.0 Ultra is currently in preparation and will arrive in the next update. "
+                "Please choose Ilkor AI 1.0 Pro, Ilkor AI 1.5 Flash, or Ilkor AI 1.5 Flash-Lite."
             ),
         )
 
     active_chat_id: str | None = None
     active_chat_title: str | None = None
     if len(payload.attachments) > MAX_ATTACHMENTS_PER_MESSAGE:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Можно прикрепить не более {MAX_ATTACHMENTS_PER_MESSAGE} файлов за одно сообщение.",
+        raise auth_http_error(
+            400,
+            "too_many_files",
+            f"You can attach at most {MAX_ATTACHMENTS_PER_MESSAGE} files per message.",
         )
     prepared_attachments = _prepare_attachments_for_storage(payload.attachments)
     has_raw_images = bool(payload.images) or any(
@@ -112,12 +115,10 @@ async def prepare_chat_context(
     )
 
     if (prepared_attachments or has_raw_images) and not user_can_upload_files(user):
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "error_code": "file_upload_disabled",
-                "error": "Загрузка файлов и изображений отключена администратором для вашего аккаунта.",
-            },
+        raise auth_http_error(
+            403,
+            "file_upload_disabled",
+            "File and image uploads are disabled by an administrator for your account.",
         )
 
     try:
@@ -125,7 +126,7 @@ async def prepare_chat_context(
             _collect_and_validate_images, payload.attachments, payload.images
         )
     except VisionError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        raise auth_http_error(exc.status_code, "invalid_file", str(exc)) from exc
 
     stored_image_stubs = [
         {
@@ -160,9 +161,10 @@ async def prepare_chat_context(
             and not has_any_attachments
             and not any(m["role"] == "user" for m in prior_messages)
         ):
-            raise HTTPException(
-                status_code=400,
-                detail="Передайте непустое сообщение или прикрепите файл.",
+            raise auth_http_error(
+                400,
+                "empty_message",
+                "Provide a non-empty message or attach a file.",
             )
         default_att_prompt = (
             "Проанализируй прикреплённое изображение."
@@ -187,9 +189,10 @@ async def prepare_chat_context(
         stateless_messages = trim_dialog_history_for_llm(incognito_history)
     elif not is_incognito and payload.regenerate:
         if not payload.chat_id:
-            raise HTTPException(
-                status_code=400,
-                detail="Для перегенерации ответа необходимо указать chat_id.",
+            raise auth_http_error(
+                400,
+                "chat_id_required",
+                "chat_id is required to regenerate a response.",
             )
         regen_plan = await asyncio.to_thread(
             peek_regeneration_target,
@@ -199,9 +202,9 @@ async def prepare_chat_context(
             db_path,
         )
         if regen_plan is None:
-            raise HTTPException(status_code=404, detail="Чат не найден.")
+            raise auth_http_error(404, "chat_not_found", "Chat not found.")
         if regen_plan.get("error"):
-            raise HTTPException(status_code=400, detail=str(regen_plan["error"]))
+            raise auth_http_error(400, "regenerate_prepare_failed", str(regen_plan["error"]))
         active_chat_id = regen_plan["chat_id"]
         active_chat_title = regen_plan["chat_title"]
         latest_user_text = regen_plan["last_user_message"]["content"]
@@ -212,9 +215,10 @@ async def prepare_chat_context(
     elif payload.chat_id is not None or payload.message is not None or has_any_attachments:
         raw_user_text = (payload.message or "").strip()
         if not raw_user_text and not has_any_attachments:
-            raise HTTPException(
-                status_code=400,
-                detail="Передайте непустое сообщение или прикрепите файл.",
+            raise auth_http_error(
+                400,
+                "empty_message",
+                "Provide a non-empty message or attach a file.",
             )
         default_att_prompt = (
             "Проанализируй прикреплённое изображение."
@@ -228,7 +232,7 @@ async def prepare_chat_context(
                 get_chat, payload.chat_id, user["id"], db_path
             )
             if existing is None:
-                raise HTTPException(status_code=404, detail="Чат не найден.")
+                raise auth_http_error(404, "chat_not_found", "Chat not found.")
             active_chat_id = existing["id"]
             active_chat_title = existing["title"]
         latest_user_text = user_text
@@ -240,9 +244,10 @@ async def prepare_chat_context(
             if msg.role in ("user", "assistant") and msg.content.strip()
         ]
         if not clean_stateless or not any(m["role"] == "user" for m in clean_stateless):
-            raise HTTPException(
-                status_code=400,
-                detail="Передайте хотя бы одно непустое сообщение пользователя.",
+            raise auth_http_error(
+                400,
+                "empty_message",
+                "Provide at least one non-empty user message.",
             )
         latest_user_text = next(
             (m["content"] for m in reversed(clean_stateless) if m["role"] == "user"),
@@ -255,9 +260,10 @@ async def prepare_chat_context(
         payload.search_mode = "web"
 
     if payload.search_mode in ("web", "targeted") and not user_can_use_web_search(user):
-        raise HTTPException(
-            status_code=403,
-            detail="Доступ к веб-поиску отключён администратором для вашего аккаунта.",
+        raise auth_http_error(
+            403,
+            "web_search_disabled",
+            "Web search access is disabled by an administrator for your account.",
         )
 
     client: httpx.AsyncClient = request.app.state.http_client
@@ -272,15 +278,13 @@ async def prepare_chat_context(
             if user.get("allow_pro") is False or (
                 not pro_q["unlimited"] and int(pro_q["limit"] or 0) <= 0
             ):
-                raise HTTPException(
-                    status_code=403,
-                    detail={
-                        "error_code": "pro_access_required",
-                        "error": (
-                            "Доступ к режиму Ilkor AI 1.0 Pro ограничен. "
-                            "Активируйте тариф Pro в Настройках или выберите Ilkor AI 1.5 Flash."
-                        ),
-                    },
+                raise auth_http_error(
+                    403,
+                    "pro_access_required",
+                    (
+                        "Access to Ilkor AI 1.0 Pro is restricted. "
+                        "Activate the Pro plan in Settings or choose Ilkor AI 1.5 Flash."
+                    ),
                 )
         routed_category = None
     else:
@@ -327,24 +331,20 @@ async def prepare_chat_context(
         model_display = m_quota.get("name") or MODELS[selected_model]["name"]
         if selected_model == PRO_MODEL_ID:
             detail_msg = (
-                f"Дневной лимит для {model_display} ({limit_val} в день) исчерпан. "
-                "Переключитесь на Ilkor AI 1.5 Flash или Ilkor AI 1.5 Flash-Lite, "
-                "либо активируйте тариф Pro в Настройках."
+                f"Daily limit for {model_display} ({limit_val}/day) has been reached. "
+                "Switch to Ilkor AI 1.5 Flash or Ilkor AI 1.5 Flash-Lite, or activate Pro in Settings."
             )
         elif selected_model == FLASH_MODEL_ID:
             detail_msg = (
-                f"Дневной лимит для {model_display} ({limit_val} в день) исчерпан. "
-                "Переключитесь на Ilkor AI 1.5 Flash-Lite или активируйте тариф Pro в Настройках."
+                f"Daily limit for {model_display} ({limit_val}/day) has been reached. "
+                "Switch to Ilkor AI 1.5 Flash-Lite or activate Pro in Settings."
             )
         else:
             detail_msg = (
-                f"Дневной лимит для {model_display} ({limit_val} в день) исчерпан. "
-                "Активируйте тариф Pro в Настройках или дождитесь обновления лимита завтра."
+                f"Daily limit for {model_display} ({limit_val}/day) has been reached. "
+                "Activate Pro in Settings or wait until your quota resets tomorrow."
             )
-        raise HTTPException(
-            status_code=429,
-            detail={"error_code": "quota_exceeded", "error": detail_msg},
-        )
+        raise auth_http_error(429, "quota_exceeded", detail_msg)
 
     # 3. Запись сообщения пользователя и загрузка изолированной истории чата
     saved_user_msg_id: int | None = None
@@ -359,10 +359,11 @@ async def prepare_chat_context(
                 db_path,
             )
             if regen_result is None or regen_result.get("error"):
-                raise HTTPException(
-                    status_code=400,
-                    detail=(regen_result or {}).get(
-                        "error", "Не удалось подготовить чат к перегенерации."
+                raise auth_http_error(
+                    400,
+                    "regenerate_prepare_failed",
+                    (regen_result or {}).get(
+                        "error", "Failed to prepare chat for regeneration."
                     ),
                 )
             saved_user_msg_id = regen_result["last_user_message"]["id"]
@@ -411,7 +412,7 @@ async def prepare_chat_context(
                 )
             )
             if saved_user_msg is None:
-                raise HTTPException(status_code=404, detail="Чат не найден.")
+                raise auth_http_error(404, "chat_not_found", "Chat not found.")
             saved_user_msg_id = saved_user_msg["id"]
             clean_messages = await asyncio.to_thread(
                 lambda: get_chat_history_for_llm(active_chat_id, db_path, user_id=user["id"])

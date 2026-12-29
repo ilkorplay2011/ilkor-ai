@@ -9,6 +9,7 @@ from fastapi import HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field, ValidationError
 
+from backend.auth import auth_http_error
 from backend.chat_pipeline.helpers import _chat_route_attr
 from backend.vision import VisionError, normalize_image_base64
 from config import (
@@ -80,9 +81,10 @@ async def _parse_chat_request_bounded(request: Request) -> ChatRequest:
     raw_cl = (request.headers.get("content-length") or "").strip()
     max_body_bytes = int(_chat_route_attr("MAX_CHAT_REQUEST_BODY_BYTES", MAX_CHAT_REQUEST_BODY_BYTES))
     if raw_cl.isdigit() and int(raw_cl) > max_body_bytes:
-        raise HTTPException(
-            status_code=413,
-            detail="Размер запроса к чату превышает допустимый лимит (20 МБ).",
+        raise auth_http_error(
+            413,
+            "payload_too_large",
+            "Chat request payload exceeds the maximum allowed size (20 MB).",
         )
 
     chunks: list[bytes] = []
@@ -92,9 +94,10 @@ async def _parse_chat_request_bounded(request: Request) -> ChatRequest:
             continue
         total += len(chunk)
         if total > max_body_bytes:
-            raise HTTPException(
-                status_code=413,
-                detail="Размер запроса к чату превышает допустимый лимит (20 МБ).",
+            raise auth_http_error(
+                413,
+                "payload_too_large",
+                "Chat request payload exceeds the maximum allowed size (20 MB).",
             )
         chunks.append(chunk)
 
@@ -170,7 +173,7 @@ def _collect_and_validate_images(
 
     if len(candidates) > MAX_IMAGES_PER_MESSAGE:
         raise VisionError(
-            f"Можно прикрепить не более {MAX_IMAGES_PER_MESSAGE} изображений за одно сообщение.",
+            f"You can attach at most {MAX_IMAGES_PER_MESSAGE} images per message.",
             status_code=400,
         )
 

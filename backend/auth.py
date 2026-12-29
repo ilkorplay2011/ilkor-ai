@@ -171,13 +171,13 @@ async def get_current_user(request: Request) -> dict:
         raise auth_http_error(
             status.HTTP_401_UNAUTHORIZED,
             "session_required",
-            "Требуется вход в аккаунт.",
+            "Authentication required.",
         )
     if user.get("is_blocked"):
         raise auth_http_error(
             status.HTTP_403_FORBIDDEN,
             "account_blocked",
-            "Ваш аккаунт заблокирован администратором.",
+            "Your account has been blocked by an administrator.",
         )
     return user
 
@@ -188,6 +188,6 @@ async def require_admin(user: dict = Depends(get_current_user)) -> dict:
         raise auth_http_error(
             status.HTTP_403_FORBIDDEN,
             "admin_required",
-            "Доступ разрешён только администратору.",
+            "Administrator access required.",
         )
     return user

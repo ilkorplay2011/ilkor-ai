@@ -33,7 +33,7 @@ async def comfyui_status(user: dict = Depends(get_current_user)) -> dict:
         "implemented": False,
         "feature": "comfyui_image_generation",
         "configured": bool((COMFYUI_BASE_URL or "").strip()),
-        "message": "Модуль генерации изображений (ComfyUI) подготовлен к подключению.",
+        "message": "Image generation module (ComfyUI) is ready for integration.",
     }
     if user.get("role") == "admin":
         payload["configured_url"] = COMFYUI_BASE_URL
@@ -59,12 +59,10 @@ async def generate_image_stub(
         status_code=501,
         content={
             "status": "not_implemented",
+            "error_code": "image_generation_unavailable",
             "feature": "comfyui_image_generation",
             "configured": bool((COMFYUI_BASE_URL or "").strip()),
             "received_prompt": payload.prompt,
-            "message": (
-                "Генерация изображений через ComfyUI ещё не подключена. "
-                "Используйте заготовку в backend/routes/extensions.py."
-            ),
+            "message": "Image generation via ComfyUI is not connected yet.",
         },
     )

@@ -46,21 +46,21 @@ AUTH_RATE_LIMIT_WINDOW_SECONDS = 60.0
 _DUMMY_PASSWORD_HASH = hash_password("ilkor-dummy-timing-guard-password")
 
 _ADMIN_ERROR_MESSAGES: dict[str, str] = {
-    "cannot_demote_self": "Нельзя снять права администратора с самого себя.",
-    "cannot_block_self": "Нельзя заблокировать собственный аккаунт.",
-    "last_admin": "Нельзя снять роль admin или заблокировать единственного администратора.",
-    "invalid_role": "Некорректная роль пользователя.",
-    "invalid_plan": "Некорректный тариф подписки.",
-    "invalid_limit": "Дневной лимит должен быть целым числом от 0 до 100000 или -1 (безлимит).",
-    "invalid_days": "Срок продления должен составлять от 1 до 3650 дней.",
-    "invalid_date": "Некорректный формат даты (используйте ISO-дату).",
-    "invalid_max_uses": "Количество активаций должно быть от 1 до 100000.",
-    "invalid_promo_code": "Код промокода должен содержать 3–40 символов (A-Z, 0-9, -, _).",
-    "promo_exists": "Промокод с таким кодом уже существует.",
-    "promo_not_found": "Промокод не найден.",
-    "promo_expired": "Срок действия промокода истёк.",
-    "promo_exhausted": "Лимит активаций этого промокода исчерпан.",
-    "promo_already_used": "Вы уже активировали этот промокод.",
+    "cannot_demote_self": "You cannot remove administrator rights from yourself.",
+    "cannot_block_self": "You cannot block your own account.",
+    "last_admin": "You cannot remove the admin role or block the only remaining administrator.",
+    "invalid_role": "Invalid user role.",
+    "invalid_plan": "Invalid subscription plan.",
+    "invalid_limit": "Daily limit must be an integer between 0 and 100000, or -1 (unlimited).",
+    "invalid_days": "Extension duration must be between 1 and 3650 days.",
+    "invalid_date": "Invalid date format (use ISO date).",
+    "invalid_max_uses": "Maximum uses must be between 1 and 100000.",
+    "invalid_promo_code": "Promo code must be 3–40 characters (A-Z, 0-9, -, _).",
+    "promo_exists": "A promo code with this code already exists.",
+    "promo_not_found": "Promo code not found.",
+    "promo_expired": "This promo code has expired.",
+    "promo_exhausted": "This promo code has reached its usage limit.",
+    "promo_already_used": "You have already redeemed this promo code.",
 }
 
 
@@ -121,13 +121,13 @@ def validate_password_policy(password: str) -> None:
         raise auth_http_error(
             400,
             "password_too_short",
-            f"Пароль должен содержать минимум {MIN_PASSWORD_LENGTH} символов.",
+            f"Password must be at least {MIN_PASSWORD_LENGTH} characters long.",
         )
     if len(password) > MAX_PASSWORD_LENGTH:
         raise auth_http_error(
             400,
             "password_too_long",
-            f"Пароль не должен превышать {MAX_PASSWORD_LENGTH} символов.",
+            f"Password must not exceed {MAX_PASSWORD_LENGTH} characters.",
         )
     has_letter = any(ch.isalpha() for ch in password)
     has_digit = any(ch.isdigit() for ch in password)
@@ -135,7 +135,7 @@ def validate_password_policy(password: str) -> None:
         raise auth_http_error(
             400,
             "password_needs_letters_and_digits",
-            "Пароль должен содержать хотя бы одну букву и хотя бы одну цифру.",
+            "Password must contain at least one letter and one digit.",
         )
 
 
@@ -167,7 +167,7 @@ def _check_rate_limit(
         raise auth_http_error(
             429,
             "rate_limited",
-            "Слишком много неудачных попыток. Попробуйте через минуту.",
+            "Too many failed attempts. Please try again in a minute.",
         )
 
 
@@ -244,7 +244,7 @@ async def register_user(
         "register",
         get_client_ip(request),
         max_requests=config.RATE_LIMIT_REGISTER_PER_MIN,
-        message="Слишком много попыток регистрации. Попробуйте через минуту.",
+        message="Too many registration attempts. Please try again in a minute.",
     )
     db_path = request.app.state.db_path
     users_exist, portal_settings = await asyncio.gather(
@@ -255,26 +255,26 @@ async def register_user(
         raise auth_http_error(
             403,
             "registration_disabled",
-            "Регистрация новых аккаунтов временно отключена администратором.",
+            "New account registration is temporarily disabled by an administrator.",
         )
 
     username = (payload.username or "").strip()
     password = payload.password or ""
 
     if not username or not password:
-        raise auth_http_error(400, "missing_fields", "Введите логин и пароль.")
+        raise auth_http_error(400, "missing_fields", "Please enter your username and password.")
     if not _USERNAME_PATTERN.match(username):
         raise auth_http_error(
             400,
             "invalid_username",
-            "Логин должен содержать 3–32 символа (буквы, цифры, _, -, .).",
+            "Username must be 3–32 characters (letters, digits, _, -, .).",
         )
     validate_password_policy(password)
     if payload.confirm_password is not None and payload.confirm_password != password:
         raise auth_http_error(
             400,
             "passwords_mismatch",
-            "Пароли не совпадают.",
+            "Passwords do not match.",
         )
 
     db_path = request.app.state.db_path
@@ -305,18 +305,18 @@ async def register_user(
             raise auth_http_error(
                 409,
                 "username_taken",
-                "Пользователь с таким логином уже существует.",
+                "This username is already taken.",
             ) from exc
         raise auth_http_error(
             500,
             "server_error",
-            "Ошибка сервера при регистрации. Попробуйте позже.",
+            "Server error during registration. Please try again later.",
         ) from exc
     except Exception as exc:
         raise auth_http_error(
             500,
             "server_error",
-            "Ошибка сервера при регистрации. Попробуйте позже.",
+            "Server error during registration. Please try again later.",
         ) from exc
 
     global_limits = await asyncio.to_thread(get_global_limits, db_path)
@@ -336,7 +336,7 @@ async def login_user(
     username = (payload.username or "").strip()
     password = payload.password or ""
     if not username or not password:
-        raise auth_http_error(400, "missing_fields", "Введите логин и пароль.")
+        raise auth_http_error(400, "missing_fields", "Please enter your username and password.")
 
     client_ip = get_client_ip(request)
     rate_key = f"{client_ip}:{username.lower()[:64]}"
@@ -347,7 +347,7 @@ async def login_user(
         rate_key,
         max_requests=AUTH_RATE_LIMIT_MAX_ATTEMPTS,
         window_seconds=AUTH_RATE_LIMIT_WINDOW_SECONDS,
-        message="Слишком много неудачных попыток. Попробуйте через минуту.",
+        message="Too many failed attempts. Please try again in a minute.",
     )
     enforce_rate_limit(
         request,
@@ -355,17 +355,17 @@ async def login_user(
         f"ip:{client_ip}",
         max_requests=max(AUTH_RATE_LIMIT_MAX_ATTEMPTS * 4, 20),
         window_seconds=AUTH_RATE_LIMIT_WINDOW_SECONDS,
-        message="Слишком много попыток входа с вашего IP. Попробуйте через минуту.",
+        message="Too many login attempts from your IP. Please try again in a minute.",
     )
 
     if len(password) > MAX_PASSWORD_LENGTH:
-        raise auth_http_error(401, "invalid_credentials", "Неверный логин или пароль.")
+        raise auth_http_error(401, "invalid_credentials", "Invalid username or password.")
 
     db_path = request.app.state.db_path
     user_with_hash = await asyncio.to_thread(get_user_by_username, username, db_path)
     if not user_with_hash:
         await asyncio.to_thread(verify_password, password, _DUMMY_PASSWORD_HASH)
-        raise auth_http_error(401, "invalid_credentials", "Неверный логин или пароль.")
+        raise auth_http_error(401, "invalid_credentials", "Invalid username or password.")
 
     raw_ua = request.headers.get("User-Agent")
     parsed_device = parse_user_agent_device(raw_ua)
@@ -386,7 +386,7 @@ async def login_user(
             )
         except Exception:
             pass
-        raise auth_http_error(401, "invalid_credentials", "Неверный логин или пароль.")
+        raise auth_http_error(401, "invalid_credentials", "Invalid username or password.")
 
     buckets = getattr(request.app.state, "rate_limit_buckets", None)
     if isinstance(buckets, dict) and isinstance(buckets.get("login_attempts"), dict):
@@ -395,7 +395,7 @@ async def login_user(
         raise auth_http_error(
             403,
             "account_blocked",
-            "Ваш аккаунт заблокирован администратором.",
+            "Your account has been blocked by an administrator.",
         )
 
     await asyncio.to_thread(
@@ -470,9 +470,10 @@ async def switch_subscription_plan(
 ) -> dict:
     """Отключённое самопереключение тарифа: активация Pro доступна по промокоду или через админа."""
     _ = payload
-    raise HTTPException(
-        status_code=403,
-        detail="Бесплатное переключение на тариф Pro отключено. Активируйте промокод или обратитесь к администратору.",
+    raise auth_http_error(
+        403,
+        "pro_self_upgrade_disabled",
+        "Self-service upgrade to the Pro plan is disabled. Redeem a promo code or contact an administrator.",
     )
 
 
@@ -492,7 +493,7 @@ async def redeem_subscription_promo(
         promo_rate_key,
         max_requests=AUTH_RATE_LIMIT_MAX_ATTEMPTS,
         window_seconds=AUTH_RATE_LIMIT_WINDOW_SECONDS,
-        message="Слишком много попыток активации промокода. Попробуйте через минуту.",
+        message="Too many promo code redemption attempts. Please try again in a minute.",
     )
     enforce_rate_limit(
         request,
@@ -500,7 +501,7 @@ async def redeem_subscription_promo(
         f"ip:{client_ip}",
         max_requests=max(AUTH_RATE_LIMIT_MAX_ATTEMPTS * 2, 10),
         window_seconds=AUTH_RATE_LIMIT_WINDOW_SECONDS,
-        message="Слишком много попыток активации промокода с вашего IP. Попробуйте через минуту.",
+        message="Too many promo code redemption attempts from your IP. Please try again in a minute.",
     )
     raw_code = (payload.code or "").strip()
     if len(raw_code) > 64:
@@ -513,7 +514,7 @@ async def redeem_subscription_promo(
         raise auth_http_error(
             400,
             code_err,
-            _ADMIN_ERROR_MESSAGES.get(code_err, "Не удалось активировать промокод."),
+            _ADMIN_ERROR_MESSAGES.get(code_err, "Failed to redeem promo code."),
         ) from exc
 
     buckets = getattr(request.app.state, "rate_limit_buckets", None)
@@ -522,9 +523,9 @@ async def redeem_subscription_promo(
 
     global_limits = await asyncio.to_thread(get_global_limits, db_path)
     promo = res["promo"]
-    days_label = f"на {promo['duration_days']} дн." if promo.get("duration_days") else "бессрочно"
+    days_label = f"{promo['duration_days']} days" if promo.get("duration_days") else "permanent"
     return {
         "user": serialize_user(res["user"], global_limits=global_limits),
         "promo": promo,
-        "message": f"Промокод {promo['code']} активирован: тариф {promo['plan'].upper()} ({days_label}).",
+        "message": f"Promo code {promo['code']} redeemed: {promo['plan'].upper()} plan ({days_label}).",
     }

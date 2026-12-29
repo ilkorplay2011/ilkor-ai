@@ -187,7 +187,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Ilkor AI Portal",
-    description="Локальный веб-портал для работы с моделями Ollama",
+    description="Local web portal for Ollama models",
     version="2.1.0",
     lifespan=lifespan,
 )
@@ -328,7 +328,7 @@ async def csrf_cookie_origin_guard(request: Request, call_next):
         if has_session_cookie and not is_bearer:
             sec_fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
             if sec_fetch_site == "cross-site":
-                msg = "Запрос отклонён защитой от CSRF (cross-site запрос запрещён)."
+                msg = "Request rejected by CSRF protection (cross-site request forbidden)."
                 return JSONResponse(
                     status_code=403,
                     content={"error_code": "csrf_origin_mismatch", "error": msg, "detail": msg},
@@ -341,13 +341,13 @@ async def csrf_cookie_origin_guard(request: Request, call_next):
                 expected_origin = _request_expected_origin(request)
                 actual_origin = _extract_origin_tuple(source_hdr)
                 if expected_origin is None or actual_origin != expected_origin:
-                    msg = "Запрос отклонён защитой от CSRF (недопустимый Origin/Referer)."
+                    msg = "Request rejected by CSRF protection (invalid Origin/Referer)."
                     return JSONResponse(
                         status_code=403,
                         content={"error_code": "csrf_origin_mismatch", "error": msg, "detail": msg},
                     )
             elif sec_fetch_site != "same-origin":
-                msg = "Запрос отклонён защитой от CSRF (отсутствуют Origin/Referer)."
+                msg = "Request rejected by CSRF protection (missing Origin/Referer)."
                 return JSONResponse(
                     status_code=403,
                     content={"error_code": "csrf_origin_mismatch", "error": msg, "detail": msg},
@@ -700,9 +700,9 @@ async def _authorize_and_read_slides_export_json(request: Request) -> object:
     db_path = getattr(request.app.state, "db_path", None) or get_db_target()
     user = await get_session_user_raw(request)
     if user is not None and user.get("is_blocked"):
-        raise auth_http_error(403, "account_blocked", "Ваш аккаунт заблокирован администратором.")
+        raise auth_http_error(403, "account_blocked", "Your account has been blocked by an administrator.")
     if user is None and await asyncio.to_thread(has_any_users, db_path):
-        raise auth_http_error(401, "session_required", "Требуется вход в аккаунт.")
+        raise auth_http_error(401, "session_required", "Authentication required.")
 
     rate_key = f"user:{user['id']}" if user is not None else f"ip:{get_client_ip(request)}"
     enforce_rate_limit(
@@ -710,14 +710,15 @@ async def _authorize_and_read_slides_export_json(request: Request) -> object:
         "slides_export",
         rate_key,
         max_requests=15,
-        message="Слишком много запросов на экспорт презентации. Попробуйте через минуту.",
+        message="Too many presentation export requests. Please try again in a minute.",
     )
 
     raw_cl = (request.headers.get("content-length") or "").strip()
     if raw_cl.isdigit() and int(raw_cl) > MAX_SLIDES_EXPORT_PAYLOAD_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail="Размер данных презентации превышает допустимый лимит (32 МБ).",
+        raise auth_http_error(
+            413,
+            "export_payload_too_large",
+            "Presentation payload exceeds the maximum allowed size (32 MB).",
         )
 
     chunks: list[bytes] = []
@@ -727,9 +728,10 @@ async def _authorize_and_read_slides_export_json(request: Request) -> object:
             continue
         total += len(chunk)
         if total > MAX_SLIDES_EXPORT_PAYLOAD_BYTES:
-            raise HTTPException(
-                status_code=413,
-                detail="Размер данных презентации превышает допустимый лимит (32 МБ).",
+            raise auth_http_error(
+                413,
+                "export_payload_too_large",
+                "Presentation payload exceeds the maximum allowed size (32 MB).",
             )
         chunks.append(chunk)
 

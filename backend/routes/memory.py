@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel
 
 import config
-from backend.auth import get_current_user
+from backend.auth import auth_http_error, get_current_user
 from backend.rate_limit import enforce_rate_limit, get_memory_extract_semaphore
 from backend.database import (
     add_memory_fact,
@@ -59,7 +59,7 @@ async def create_memory_fact(
     """Добавляет факт вручную в глобальную память пользователя."""
     clean = (payload.fact or "").strip()
     if not clean:
-        raise HTTPException(status_code=400, detail="Текст факта не может быть пустым.")
+        raise auth_http_error(400, "empty_fact", "Fact text cannot be empty.")
 
     db_path = request.app.state.db_path
     saved = await asyncio.to_thread(
@@ -85,7 +85,7 @@ async def extract_memory_from_turn(
         "memory_extract",
         f"user:{user['id']}",
         max_requests=config.RATE_LIMIT_MEMORY_EXTRACT_PER_MIN,
-        message="Слишком много запросов к извлечению памяти. Попробуйте через минуту.",
+        message="Too many memory extraction requests. Please try again in a minute.",
     )
     db_path = request.app.state.db_path
     chat_id = payload.chat_id
@@ -97,7 +97,7 @@ async def extract_memory_from_turn(
             get_message_for_feedback, payload.message_id, user["id"], db_path
         )
         if pair is None:
-            raise HTTPException(status_code=404, detail="Сообщение не найдено.")
+            raise auth_http_error(404, "message_not_found", "Message not found.")
         chat_id = pair["chat_id"]
         if not user_text:
             user_text = pair["prompt"]
@@ -107,15 +107,16 @@ async def extract_memory_from_turn(
         clean_chat_id = str(chat_id).strip()
         owned_chat = await asyncio.to_thread(get_chat, clean_chat_id, user["id"], db_path)
         if owned_chat is None:
-            raise HTTPException(status_code=404, detail="Чат не найден.")
+            raise auth_http_error(404, "chat_not_found", "Chat not found.")
         chat_id = owned_chat["id"]
     else:
         chat_id = None
 
     if not user_text and not assistant_text:
-        raise HTTPException(
-            status_code=400,
-            detail="Не передан текст для извлечения фактов.",
+        raise auth_http_error(
+            400,
+            "empty_extract_text",
+            "No text provided to extract facts from.",
         )
 
     client = request.app.state.http_client
@@ -145,7 +146,7 @@ async def remove_memory_fact(
         delete_memory_fact, fact_id, user["id"], db_path
     )
     if not deleted:
-        raise HTTPException(status_code=404, detail="Факт не найден.")
+        raise auth_http_error(404, "fact_not_found", "Fact not found.")
     return {"deleted": True, "id": fact_id}
 
 

@@ -42,59 +42,59 @@ def validate_magic_bytes(ext: str, raw: bytes) -> None:
     if norm_ext == ".pdf":
         if not raw.lstrip().startswith(b"%PDF-"):
             raise FileParseError(
-                "Содержимое файла не соответствует формату PDF (некорректная сигнатура).",
+                "File content does not match the PDF format (invalid signature).",
                 status_code=400,
             )
         return
     if norm_ext == ".docx":
         if raw.startswith(_OLE2_HEADER):
             raise FileParseError(
-                "DOCX-файл защищён паролем или зашифрован и не может быть прочитан.",
+                "DOCX file is password-protected or encrypted and cannot be read.",
                 status_code=400,
             )
         if not raw.startswith(_ZIP_MAGIC_PREFIXES):
             raise FileParseError(
-                "Не удалось прочитать DOCX-файл: файл повреждён или имеет некорректный формат.",
+                "Failed to read DOCX file: corrupted or invalid format.",
                 status_code=400,
             )
         return
     if norm_ext in {".zip", ".xlsx", ".pptx"}:
         if norm_ext in {".xlsx", ".pptx"} and raw.startswith(_OLE2_HEADER):
             raise FileParseError(
-                f"{norm_ext[1:].upper()}-файл защищён паролем или зашифрован и не может быть прочитан.",
+                f"{norm_ext[1:].upper()} file is password-protected or encrypted and cannot be read.",
                 status_code=400,
             )
         if not raw.startswith(_ZIP_MAGIC_PREFIXES):
             raise FileParseError(
-                f"Содержимое файла не соответствует формату {norm_ext.upper()} (некорректная сигнатура).",
+                f"File content does not match the {norm_ext.upper()} format (invalid signature).",
                 status_code=400,
             )
         return
     if norm_ext == ".png":
         if not raw.startswith(_PNG_MAGIC):
             raise FileParseError(
-                "Содержимое файла не соответствует формату PNG (некорректная сигнатура).",
+                "File content does not match the PNG format (invalid signature).",
                 status_code=400,
             )
         return
     if norm_ext in {".jpg", ".jpeg"}:
         if not raw.startswith(_JPEG_MAGIC):
             raise FileParseError(
-                "Содержимое файла не соответствует формату JPEG (некорректная сигнатура).",
+                "File content does not match the JPEG format (invalid signature).",
                 status_code=400,
             )
         return
     if norm_ext == ".gif":
         if not raw.startswith(_GIF_MAGIC_PREFIXES):
             raise FileParseError(
-                "Содержимое файла не соответствует формату GIF (некорректная сигнатура).",
+                "File content does not match the GIF format (invalid signature).",
                 status_code=400,
             )
         return
     if norm_ext == ".webp":
         if not (len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"):
             raise FileParseError(
-                "Содержимое файла не соответствует формату WebP (некорректная сигнатура).",
+                "File content does not match the WebP format (invalid signature).",
                 status_code=400,
             )
         return
@@ -156,7 +156,7 @@ def _extract_pdf_text(raw: bytes) -> str:
     try:
         reader = PdfReader(io.BytesIO(raw))
     except Exception as exc:
-        raise FileParseError(f"Не удалось прочитать PDF-файл: {exc}", status_code=400) from exc
+        raise FileParseError(f"Failed to read PDF file: {exc}", status_code=400) from exc
 
     pages: list[str] = []
     collected_chars = 0
@@ -205,7 +205,7 @@ def _validate_ooxml_container_safety(
     """Проверяет ZIP-контейнер OOXML (.docx/.xlsx/.pptx) на архивную бомбу и возвращает объём распакованных байт."""
     if max_uncompressed_bytes <= 0:
         raise FileParseError(
-            f"{format_label}-файл превышает допустимый объём распакованных данных.",
+            f"{format_label} file exceeds the maximum allowed uncompressed size.",
             status_code=413,
         )
     try:
@@ -217,7 +217,7 @@ def _validate_ooxml_container_safety(
                 remaining = max_uncompressed_bytes - total_bytes
                 if remaining <= 0 or info.file_size > max_uncompressed_bytes:
                     raise FileParseError(
-                        f"{format_label}-файл превышает допустимый объём распакованных данных.",
+                        f"{format_label} file exceeds the maximum allowed uncompressed size.",
                         status_code=413,
                     )
                 with zf.open(info, "r") as handle:
@@ -228,7 +228,7 @@ def _validate_ooxml_container_safety(
                         total_bytes += len(chunk)
                         if total_bytes > max_uncompressed_bytes:
                             raise FileParseError(
-                                f"{format_label}-файл превышает допустимый объём распакованных данных.",
+                                f"{format_label} file exceeds the maximum allowed uncompressed size.",
                                 status_code=413,
                             )
             return total_bytes
@@ -236,7 +236,7 @@ def _validate_ooxml_container_safety(
         raise
     except zipfile.BadZipFile as exc:
         raise FileParseError(
-            f"Не удалось прочитать {format_label}-файл: файл повреждён или имеет некорректный формат.",
+            f"Failed to read {format_label} file: corrupted or invalid format.",
             status_code=400,
         ) from exc
 
@@ -336,7 +336,7 @@ def _extract_csv_text(raw: bytes) -> str:
     """Извлекает таблицу из CSV-файла в формате Markdown."""
     decoded = decode_text_bytes(raw).replace("\x00", "")
     if not decoded.strip():
-        raise FileParseError("CSV-файл пуст.", status_code=400)
+        raise FileParseError("CSV file is empty.", status_code=400)
 
     delimiter = _detect_csv_delimiter(decoded[:4096])
     reader = csv.reader(io.StringIO(decoded), delimiter=delimiter)
@@ -349,18 +349,18 @@ def _extract_csv_text(raw: bytes) -> str:
             if len(collected) > MAX_TABLE_ROWS:
                 break
     except csv.Error as exc:
-        raise FileParseError(f"Не удалось разобрать CSV-файл: {exc}", status_code=400) from exc
+        raise FileParseError(f"Failed to parse CSV file: {exc}", status_code=400) from exc
 
     table_md = _format_markdown_table(collected)
     if not table_md:
-        raise FileParseError("CSV-файл не содержит табличных данных.", status_code=400)
+        raise FileParseError("CSV file contains no tabular data.", status_code=400)
     return table_md
 
 
 def _extract_xlsx_text(raw: bytes) -> str:
     """Извлекает листы Excel (.xlsx) в виде Markdown-таблиц с защитой от ZIP-бомб и лимитами."""
     if not raw:
-        raise FileParseError("XLSX-файл пуст.", status_code=400)
+        raise FileParseError("XLSX file is empty.", status_code=400)
     _validate_ooxml_container_safety(
         raw,
         format_label="XLSX",
@@ -371,7 +371,7 @@ def _extract_xlsx_text(raw: bytes) -> str:
         import openpyxl
     except ImportError as exc:
         raise FileParseError(
-            "Поддержка XLSX недоступна на сервере (не установлен пакет openpyxl).",
+            "XLSX support is unavailable on the server (openpyxl package is not installed).",
             status_code=500,
         ) from exc
 
@@ -379,7 +379,7 @@ def _extract_xlsx_text(raw: bytes) -> str:
         wb = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
     except Exception as exc:
         raise FileParseError(
-            f"Не удалось прочитать XLSX-файл: файл повреждён или защищён паролем ({exc}).",
+            f"Failed to read XLSX file: corrupted or password-protected ({exc}).",
             status_code=400,
         ) from exc
 
@@ -418,7 +418,7 @@ def _extract_xlsx_text(raw: bytes) -> str:
             pass
 
     if not sections:
-        raise FileParseError("XLSX-файл не содержит заполненных ячеек.", status_code=400)
+        raise FileParseError("XLSX file contains no non-empty cells.", status_code=400)
     return "\n\n".join(sections)
 
 
@@ -452,7 +452,7 @@ def _collect_pptx_shape_blocks(shapes: object, out_blocks: list[str]) -> None:
 def _extract_pptx_text(raw: bytes) -> str:
     """Извлекает текст, таблицы (Markdown) и заметки докладчика из презентации .pptx."""
     if not raw:
-        raise FileParseError("PPTX-файл пуст.", status_code=400)
+        raise FileParseError("PPTX file is empty.", status_code=400)
     _validate_ooxml_container_safety(
         raw,
         format_label="PPTX",
@@ -465,7 +465,7 @@ def _extract_pptx_text(raw: bytes) -> str:
         prs = Presentation(io.BytesIO(raw))
     except Exception as exc:
         raise FileParseError(
-            f"Не удалось прочитать PPTX-файл: файл повреждён или защищён паролем ({exc}).",
+            f"Failed to read PPTX file: corrupted or password-protected ({exc}).",
             status_code=400,
         ) from exc
 
@@ -504,7 +504,7 @@ def _extract_pptx_text(raw: bytes) -> str:
         )
 
     if not slide_sections:
-        raise FileParseError("PPTX-файл не содержит текста, таблиц или заметок.", status_code=400)
+        raise FileParseError("PPTX file contains no text, tables, or notes.", status_code=400)
     return "\n\n".join(slide_sections)
 
 
@@ -516,15 +516,15 @@ def _extract_docx_text(
 ) -> str:
     """Извлекает непустые абзацы и таблицы (в компактном Markdown) из .docx."""
     if not raw:
-        raise FileParseError("DOCX-файл пуст.", status_code=400)
+        raise FileParseError("DOCX file is empty.", status_code=400)
     if raw.startswith(_OLE2_HEADER):
         raise FileParseError(
-            "DOCX-файл защищён паролем или зашифрован и не может быть прочитан.",
+            "DOCX file is password-protected or encrypted and cannot be read.",
             status_code=400,
         )
     if not zipfile.is_zipfile(io.BytesIO(raw)):
         raise FileParseError(
-            "Не удалось прочитать DOCX-файл: файл повреждён или имеет некорректный формат.",
+            "Failed to read DOCX file: corrupted or invalid format.",
             status_code=400,
         )
     used_bytes = _validate_docx_container_safety(
@@ -539,7 +539,7 @@ def _extract_docx_text(
         doc = Document(io.BytesIO(raw))
     except Exception as exc:
         raise FileParseError(
-            f"Не удалось прочитать DOCX-файл: файл повреждён или защищён паролем ({exc}).",
+            f"Failed to read DOCX file: corrupted or password-protected ({exc}).",
             status_code=400,
         ) from exc
 
@@ -563,7 +563,7 @@ def _extract_docx_text(
 
     result = "\n\n".join(blocks).strip()
     if not result:
-        raise FileParseError("DOCX-файл не содержит текста или таблиц.", status_code=400)
+        raise FileParseError("DOCX file contains no text or tables.", status_code=400)
     return result
 
 
@@ -584,7 +584,7 @@ def _extract_zip_text(archive_name: str, raw: bytes) -> tuple[str, list[str]]:
     try:
         zf = zipfile.ZipFile(io.BytesIO(raw))
     except zipfile.BadZipFile as exc:
-        raise FileParseError("Файл повреждён или не является корректным ZIP-архивом.", status_code=400) from exc
+        raise FileParseError("File is corrupted or not a valid ZIP archive.", status_code=400) from exc
 
     sections: list[str] = []
     files_inside: list[str] = []
@@ -595,7 +595,7 @@ def _extract_zip_text(archive_name: str, raw: bytes) -> tuple[str, list[str]]:
         entries = zf.infolist()
         if len(entries) > MAX_ZIP_TOTAL_ENTRIES:
             raise FileParseError(
-                f"ZIP-архив содержит слишком много записей (лимит {MAX_ZIP_TOTAL_ENTRIES}).",
+                f"ZIP archive contains too many entries (limit {MAX_ZIP_TOTAL_ENTRIES}).",
                 status_code=413,
             )
         for info in entries:
@@ -624,7 +624,7 @@ def _extract_zip_text(archive_name: str, raw: bytes) -> tuple[str, list[str]]:
                 if info.file_size <= remaining_budget:
                     # Реальный поток превышает заявленный в заголовке размер (признак ZIP-бомбы)
                     raise FileParseError(
-                        "ZIP-архив превышает допустимый объём распакованных данных.",
+                        "ZIP archive exceeds the maximum allowed uncompressed size.",
                         status_code=413,
                     )
                 break
@@ -659,7 +659,7 @@ def _extract_zip_text(archive_name: str, raw: bytes) -> tuple[str, list[str]]:
 
     if not sections:
         raise FileParseError(
-            "В ZIP-архиве не найдено подходящих текстовых файлов, PDF или DOCX.",
+            "No supported text files, PDF, or DOCX were found in the ZIP archive.",
             status_code=400,
         )
 
@@ -674,17 +674,17 @@ def extract_file_text(filename: str, raw_bytes: bytes) -> dict:
     if ext not in ALLOWED_UPLOAD_EXTENSIONS:
         allowed_str = ", ".join(sorted(ALLOWED_UPLOAD_EXTENSIONS))
         raise FileParseError(
-            f"Неподдерживаемый формат файла «{ext or 'без расширения'}». Разрешены: {allowed_str}.",
+            f'Unsupported file format "{ext or "no extension"}". Allowed: {allowed_str}.',
             status_code=400,
         )
 
     size_bytes = len(raw_bytes)
     if size_bytes == 0:
-        raise FileParseError("Файл пуст.", status_code=400)
+        raise FileParseError("File is empty.", status_code=400)
     if size_bytes > MAX_UPLOAD_SIZE_BYTES:
         max_mb = MAX_UPLOAD_SIZE_BYTES // (1024 * 1024)
         raise FileParseError(
-            f"Файл «{safe_name}» слишком большой (лимит {max_mb} МБ).",
+            f'File "{safe_name}" is too large (limit {max_mb} MB).',
             status_code=413,
         )
 
@@ -708,12 +708,12 @@ def extract_file_text(filename: str, raw_bytes: bytes) -> dict:
     elif ext == ".zip":
         extracted, files_inside = _extract_zip_text(safe_name, raw_bytes)
     else:
-        raise FileParseError("Неподдерживаемый формат файла.", status_code=400)
+        raise FileParseError("Unsupported file format.", status_code=400)
 
     cleaned = extracted.replace("\x00", "").strip()
     if not cleaned:
         raise FileParseError(
-            f"Не удалось извлечь текст из файла «{safe_name}».",
+            f'Failed to extract text from file "{safe_name}".',
             status_code=400,
         )
 

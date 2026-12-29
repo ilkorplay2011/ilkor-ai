@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Body, Depends, Query, Request, status
 from pydantic import BaseModel
 
-from backend.auth import get_current_user
+from backend.auth import auth_http_error, get_current_user
 from backend.database import (
     _UNSET,
     create_chat,
@@ -96,7 +96,7 @@ async def create_new_chat(
         chat = await asyncio.to_thread(create_chat, user["id"], title, db_path, folder_id)
     except ValueError as exc:
         if str(exc) == "folder_not_found":
-            raise HTTPException(status_code=404, detail="Папка не найдена.") from exc
+            raise auth_http_error(404, "folder_not_found", "Folder not found.") from exc
         raise
     return chat
 
@@ -111,7 +111,7 @@ async def get_single_chat(
     db_path = request.app.state.db_path
     chat = await asyncio.to_thread(get_chat, chat_id, user["id"], db_path)
     if chat is None:
-        raise HTTPException(status_code=404, detail="Чат не найден.")
+        raise auth_http_error(404, "chat_not_found", "Chat not found.")
     return chat
 
 
@@ -125,19 +125,13 @@ async def update_chat_title(
     """Обновляет название и/или папку (folder_id) чата текущего пользователя."""
     fields = payload.model_fields_set
     if not fields or ("title" not in fields and "folder_id" not in fields):
-        raise HTTPException(
-            status_code=400,
-            detail="Не переданы поля для обновления чата.",
-        )
+        raise auth_http_error(400, "no_update_fields", "No fields provided for update.")
 
     next_title: object = _UNSET
     if "title" in fields:
         clean = (payload.title or "").strip()
         if not clean:
-            raise HTTPException(
-                status_code=400,
-                detail="Название чата не может быть пустым.",
-            )
+            raise auth_http_error(400, "empty_chat_title", "Chat title cannot be empty.")
         next_title = clean
 
     next_folder_id: object = payload.folder_id if "folder_id" in fields else _UNSET
@@ -154,10 +148,10 @@ async def update_chat_title(
         )
     except ValueError as exc:
         if str(exc) == "folder_not_found":
-            raise HTTPException(status_code=404, detail="Папка не найдена.") from exc
+            raise auth_http_error(404, "folder_not_found", "Folder not found.") from exc
         raise
     if updated is None:
-        raise HTTPException(status_code=404, detail="Чат не найден.")
+        raise auth_http_error(404, "chat_not_found", "Chat not found.")
     return updated
 
 
@@ -173,7 +167,7 @@ async def pin_or_unpin_chat(
         toggle_pin_chat, chat_id, user["id"], db_path
     )
     if updated is None:
-        raise HTTPException(status_code=404, detail="Чат не найден.")
+        raise auth_http_error(404, "chat_not_found", "Chat not found.")
     return updated
 
 
@@ -187,7 +181,7 @@ async def remove_chat(
     db_path = request.app.state.db_path
     deleted = await asyncio.to_thread(delete_chat, chat_id, user["id"], db_path)
     if not deleted:
-        raise HTTPException(status_code=404, detail="Чат не найден.")
+        raise auth_http_error(404, "chat_not_found", "Chat not found.")
     return {"deleted": True, "id": chat_id}
 
 
@@ -201,7 +195,7 @@ async def share_conversation(
     db_path = request.app.state.db_path
     result = await asyncio.to_thread(enable_chat_share, chat_id, user["id"], db_path)
     if result is None:
-        raise HTTPException(status_code=404, detail="Чат не найден.")
+        raise auth_http_error(404, "chat_not_found", "Chat not found.")
     return {
         "share_id": result["share_id"],
         "url": result["url"],
@@ -220,7 +214,7 @@ async def unshare_conversation(
     db_path = request.app.state.db_path
     revoked = await asyncio.to_thread(disable_chat_share, chat_id, user["id"], db_path)
     if not revoked:
-        raise HTTPException(status_code=404, detail="Чат не найден.")
+        raise auth_http_error(404, "chat_not_found", "Chat not found.")
     return {
         "shared": False,
         "is_shared": False,
@@ -247,10 +241,10 @@ async def switch_message_variant(
         )
     except ValueError as exc:
         if str(exc) == "invalid_variant_index":
-            raise HTTPException(status_code=400, detail="Некорректный индекс варианта ответа.") from exc
+            raise auth_http_error(400, "invalid_variant_index", "Invalid response variant index.") from exc
         raise
     if updated is None:
-        raise HTTPException(status_code=404, detail="Сообщение не найдено.")
+        raise auth_http_error(404, "message_not_found", "Message not found.")
     return {"message": updated}
 
 
@@ -273,10 +267,10 @@ async def edit_user_message(
         )
     except ValueError as exc:
         if str(exc) == "empty_content":
-            raise HTTPException(status_code=400, detail="Текст сообщения не может быть пустым.") from exc
+            raise auth_http_error(400, "empty_message", "Message text cannot be empty.") from exc
         raise
     if result is None:
-        raise HTTPException(status_code=404, detail="Сообщение не найдено.")
+        raise auth_http_error(404, "message_not_found", "Message not found.")
     return result
 
 

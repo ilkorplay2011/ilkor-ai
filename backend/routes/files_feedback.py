@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 
 import config
-from backend.auth import get_current_user
+from backend.auth import auth_http_error, get_current_user
 from backend.rate_limit import enforce_rate_limit
 from backend.database import (
     get_message_for_feedback,
@@ -54,12 +54,11 @@ async def _read_upload_bounded(
         total += len(chunk)
         if total > max_bytes:
             max_mb = max_bytes // (1024 * 1024)
-            kind = "Изображение" if is_image else "Файл"
-            raise HTTPException(
-                status_code=413,
-                detail=f"{kind} «{safe_name}» слишком большой (лимит {max_mb} МБ)."
-                if not is_image
-                else f"{kind} «{safe_name}» слишком большое (лимит {max_mb} МБ).",
+            kind = "Image" if is_image else "File"
+            raise auth_http_error(
+                413,
+                "file_too_large",
+                f'{kind} "{safe_name}" is too large (limit {max_mb} MB).',
             )
         chunks.append(chunk)
     return b"".join(chunks)
@@ -89,9 +88,10 @@ async def extract_uploaded_file(
     """Принимает документ (.py, .txt, .md, .json, .pdf, .docx, .zip) или изображение (.png, .jpg, .jpeg, .webp)."""
     if not user_can_upload_files(user):
         await file.close()
-        raise HTTPException(
-            status_code=403,
-            detail="Загрузка файлов отключена администратором для вашего аккаунта.",
+        raise auth_http_error(
+            403,
+            "file_upload_disabled",
+            "File uploads are disabled by an administrator for your account.",
         )
     try:
         enforce_rate_limit(
@@ -99,7 +99,7 @@ async def extract_uploaded_file(
             "files_extract",
             f"user:{user['id']}",
             max_requests=config.RATE_LIMIT_FILES_PER_MIN,
-            message="Слишком много загрузок файлов. Попробуйте через минуту.",
+            message="Too many file uploads. Please try again in a minute.",
         )
     except HTTPException:
         await file.close()
@@ -132,12 +132,12 @@ async def extract_uploaded_file(
                 file.content_type,
             )
         except VisionError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+            raise auth_http_error(exc.status_code, "invalid_file", str(exc)) from exc
     else:
         try:
             result = await asyncio.to_thread(extract_file_text, filename, raw_bytes)
         except FileParseError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+            raise auth_http_error(exc.status_code, "invalid_file", str(exc)) from exc
     await asyncio.to_thread(touch_user_activity, user["id"], request.app.state.db_path)
     return result
 
@@ -154,14 +154,14 @@ async def save_feedback(
         "feedback",
         f"user:{user['id']}",
         max_requests=20,
-        message="Слишком много отправок оценок. Попробуйте через минуту.",
+        message="Too many feedback submissions. Please try again in a minute.",
     )
     db_path = request.app.state.db_path
     pair = await asyncio.to_thread(
         get_message_for_feedback, payload.message_id, user["id"], db_path
     )
     if pair is None:
-        raise HTTPException(status_code=404, detail="Сообщение для оценки не найдено.")
+        raise auth_http_error(404, "message_not_found", "Message not found.")
 
     previous_rating = pair.get("feedback")
     await asyncio.to_thread(
